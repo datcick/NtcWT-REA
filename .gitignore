@@ -1,0 +1,53 @@
+# Local legacy application, vendor material, and private test inputs
+/.local/
+/legacy/
+/PaiLung NtcWT/
+/Instructions.pdf
+/fixtures/private/
+
+# Generated export packs, previews, and build artifacts
+/output/
+/dist/
+/build/
+*.zip
+*.7z
+*.rar
+
+# Vendor executables and drivers
+*.exe
+*.dll
+*.sys
+*.ocx
+*.msi
+
+# Raw local REA evidence, decompiler output, and client diagnostics
+/reverse-engineering/*.json
+/reverse-engineering/*.c
+/reverse-engineering/manual-text.txt
+/reverse-engineering/user-evidence/
+/reverse-engineering/REA.ps1
+/reverse-engineering/payload-seeds.tsv
+
+# Python / editor / OS caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.log
+*.tmp
+
+# Local credentials and environment values
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
