@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaiLung NtcWT — NTC Circular Knitting Pattern CAD Studio</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="appRoot">
+
+    <!-- ====================================================================
+         TOP STATUS & FUNCTION BAR (Authentic NtcMach Style from ui_132 / ui_82)
+         ==================================================================== -->
+    <header class="ntc-topbar">
+      <!-- File Operations & Coordinates -->
+      <div class="topbar-left">
+        <label class="win-btn" title="เปิดไฟล์ .MD, .BMP, .PNG, .WAC, .PCX">
+          📂 เปิดไฟล์
+          <input type="file" id="fileInputAny" accept=".bmp,.BMP,.png,.PNG,.jpg,.JPG,.jpeg,.JPEG,.gif,.GIF,.webp,.WEBP,.pcx,.PCX,.md,.MD,.wac,.WAC" style="display:none" />
+        </label>
+        <button type="button" class="win-btn" id="btnQuickSaveMd" title="บันทึกไฟล์ .MD ลงเครื่อง/USB ทันที">💾 บันทึก .MD</button>
+        <button type="button" class="win-btn" id="btnOpenUsbModal" title="เปิดตัวจัดการแฟลชไดรฟ์ USB และไดรฟ์ในเครื่อง (DIRLOAD / DIRSAVE)">🔌 USB</button>
+        <button type="button" class="win-btn" id="btnOpenPresets" title="เลือกลายตัวอย่าง">🎨 ลายตัวอย่าง</button>
+
+        <!-- Coordinates Box -->
+        <div class="coord-box bevel-inset" title="พิกัดเคอร์เซอร์ (X, Y) และขนาดผืนผ้า (W × H)">
+          <span class="coord-label">X:</span><span id="coordX">0</span>
+          <span class="coord-label">Y:</span><span id="coordY">0</span>
+          <span style="color:#9ca3af">|</span>
+          <span class="coord-label">W:</span><span id="labelWidth">48</span>
+          <span class="coord-label">H:</span><span id="labelHeight">36</span>
+        </div>
+      </div>
+
+      <!-- Center Message Bar (Sunken box with live status & prompts) -->
+      <div class="message-bar bevel-inset" id="messageBar" title="แถบแจ้งเตือนสถานะคำสั่ง">
+        READY: ระบบพร้อมทำงาน • คลิกซ้ายวาด | คลิกขวาดูดสี
+      </div>
+
+      <!-- Center Dial Button (Opens Machine Settings & Export Modal) -->
+      <button type="button" class="win-btn center-dial-btn" id="btnOpenMachineModal" title="ตั้งค่าพารามิเตอร์เครื่องทอผ้า (Gauge, เข็ม, โหมด) และส่งออกไฟล์">
+        <span class="dial-icon">⚙️</span>
+        <span>ตั้งค่าเครื่องทอ (.MD)</span>
+      </button>
+
+      <!-- Feeder Matrix Quick Button -->
+      <button type="button" class="win-btn" id="btnOpenFeederModal" title="เปิดตารางจับคู่ Feeder KNIT / TUCK">
+        <span>⚡ Feeder Matrix</span>
+      </button>
+
+      <!-- Topbar Right: Quick Knit & Tuck Color Chips -->
+      <div class="topbar-right">
+        <div class="color-group bevel-inset">
+          <span class="color-group-title">Knit:</span>
+          <div class="swatch-strip" id="topKnitSwatches"></div>
+        </div>
+        <div class="color-group bevel-inset">
+          <span class="color-group-title">Tuck:</span>
+          <div class="swatch-strip" id="topTuckSwatches"></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ====================================================================
+         MAIN WORKSPACE: Left Vertical Toolbar + 100% Full Canvas Stage
+         ==================================================================== -->
+    <main class="ntc-workspace">
+
+      <!-- Left Vertical Toolbar (Fixed height, NO window scrolling!) -->
+      <aside class="ntc-left-toolbar bevel-outset">
+        
+        <!-- Active Dual Color Swatch -->
+        <div class="active-color-box bevel-inset" title="สีที่ใช้วาด (ซ้ายบน) / สีลอยเข็ม MISS (ขวาล่าง)">
+          <div class="swatch-fg bevel-outset" id="swatchFg" title="สีกระดานปัจจุบัน (คลิกเพื่อเลือกสี)"></div>
+          <div class="swatch-bg bevel-outset" id="swatchBg" title="สี MISS/WELT (รหัส 9)"></div>
+        </div>
+
+        <!-- Brush Sizes: 1, 2, 3 -->
+        <div class="brush-size-row">
+          <button type="button" class="win-btn brush-btn active" data-size="1" title="ขนาด 1 พิกเซล">1</button>
+          <button type="button" class="win-btn brush-btn" data-size="2" title="ขนาด 2 พิกเซล">2</button>
+          <button type="button" class="win-btn brush-btn" data-size="3" title="ขนาด 3 พิกเซล">3</button>
+          <button type="button" class="win-btn brush-btn" data-size="5" title="ขนาด 5 พิกเซล">5</button>
+        </div>
+
+        <div class="tool-sep"></div>
+
+        <!-- 2-Column Drawing Tool Grid -->
+        <div class="tool-grid-2col">
+          <button type="button" class="win-btn tool-btn active" data-tool="pencil" title="ดินสอ/แปรง (B)">✏️ แปรง</button>
+          <button type="button" class="win-btn tool-btn" data-tool="line" title="เส้นตรง (L)">📏 เส้น</button>
+          <button type="button" class="win-btn tool-btn" data-tool="rect" title="สี่เหลี่ยมขอบ (R)">▭ กรอบ</button>
+          <button type="button" class="win-btn tool-btn" data-tool="rect-fill" title="สี่เหลี่ยมทึบ (Shift+R)">⬛ สี่เหลี่ยม</button>
+          <button type="button" class="win-btn tool-btn" data-tool="circle" title="วงกลม/วงรี (O)">◯ วงรี</button>
+          <button type="button" class="win-btn tool-btn" data-tool="circle-fill" title="วงกลมทึบ (Shift+O)">⚫ วงกลม</button>
+          <button type="button" class="win-btn tool-btn" data-tool="diamond" title="ข้าวหลามตัด (K)">◇ เพชร</button>
+          <button type="button" class="win-btn tool-btn" data-tool="fill" title="ถังเทสี (G)">🪣 เทสี</button>
+          <button type="button" class="win-btn tool-btn" data-tool="dither" title="แปรง Dither ทอสลับเข็ม (D)">🏁 สลับ</button>
+          <button type="button" class="win-btn tool-btn" data-tool="select" title="เลือกพื้นที่สี่เหลี่ยม / สแตมป์ (M)">✂️ บล็อก</button>
+          <button type="button" class="win-btn tool-btn" data-tool="picker" title="ดูดสีพิกเซล (I หรือคลิกขวา)">💧 ดูดสี</button>
+          <button type="button" class="win-btn tool-btn" data-tool="replace" title="เปลี่ยนสีรหัสเดิมทั้งผืน (A)">🎨 สลับสี</button>
+          <button type="button" class="win-btn tool-btn" data-tool="eraser" title="ยางลบ / ลอยเข็ม MISS (E)">🧽 ลบ</button>
+          <button type="button" class="win-btn tool-btn" data-tool="pan" title="เลื่อนมุมมอง (H หรือ Spacebar ค้าง)">✋ เลื่อน</button>
+        </div>
+
+        <div class="tool-sep"></div>
+
+        <!-- Edit & Seamless Transform Actions -->
+        <div class="tool-grid-2col">
+          <button type="button" class="win-btn tool-btn" id="btnUndo" title="ย้อนกลับ (Ctrl+Z)">↩ Undo</button>
+          <button type="button" class="win-btn tool-btn" id="btnRedo" title="ทำซ้ำ (Ctrl+Y)">↪ Redo</button>
+          <button type="button" class="win-btn tool-btn active" id="btnWrapAround" title="วาดทะลุขอบ 4 ทิศทางอัตโนมัติ">🔗 Wrap</button>
+          <button type="button" class="win-btn tool-btn" id="btnShiftHalf" title="ดึงขอบทั้ง 4 ด้านเข้ากลางภาพ (Shift 50%) เพื่อตรวจรอยต่อ">🎯 รอยต่อ</button>
+          <button type="button" class="win-btn tool-btn" id="btnFlipH" title="กลับด้านซ้าย-ขวา">⇄ พลิก X</button>
+          <button type="button" class="win-btn tool-btn" id="btnFlipV" title="กลับด้านบน-ล่าง">⇅ พลิก Y</button>
+        </div>
+
+        <button type="button" class="win-btn" id="btnClear" style="width:100%;margin-top:2px;font-size:10px" title="ล้างกระดานเป็นรหัส MISS (9)">🗑️ ล้างกระดาน</button>
+
+        <!-- View Controls (Bottom of left bar) -->
+        <div class="view-ctrls">
+          <div class="tool-sep"></div>
+          <div class="tool-grid-2col">
+            <button type="button" class="win-btn tool-btn" id="btnZoomIn" title="ขยายมุมมอง">+</button>
+            <button type="button" class="win-btn tool-btn" id="btnZoomOut" title="ย่อมุมมอง">-</button>
+          </div>
+          <button type="button" class="win-btn" id="btnCenterView" style="width:100%;font-size:10px" title="จัดกึ่งกลางภาพ">🎯 กึ่งกลาง</button>
+          <button type="button" class="win-btn active" id="btnToggleGrid" style="width:100%;font-size:10px" title="เปิด/ปิด เส้นตารางพิกเซลและเส้นหลักทุก 10 เข็ม"># ตารางเข็ม</button>
+          <button type="button" class="win-btn active" id="btnTogglePip" style="width:100%;font-size:10px" title="เปิด/ปิด หน้าต่างพรีวิวต่อลาย 3×3">🧩 พรีวิว 3×3</button>
+        </div>
+
+      </aside>
+
+      <!-- Center Stage: 100% Full Canvas Workspace (No 50/50 split!) -->
+      <section class="ntc-center-stage">
+        <div class="canvas-container" id="canvasContainer">
+          <canvas id="designCanvas"></canvas>
+        </div>
+
+        <!-- Floating Picture-in-Picture Minimap (Draggable / Pinned in corner) -->
+        <div class="floating-pip-window bevel-outset" id="pipWindow">
+          <div class="pip-header">
+            <span id="storageMetaLabel">🧩 พรีวิวต่อลาย 3×3 (Seamless Fabric)</span>
+            <button type="button" class="pip-close-btn" id="btnClosePip" title="ซ่อนหน้าต่างพรีวิว">✕</button>
+          </div>
+          <div class="pip-body">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:2px">
+              <select id="selRepeatCount" style="font-size:10px;padding:1px 3px">
+                <option value="3" selected>ต่อลาย 3×3 (9 แผ่น)</option>
+                <option value="5">ต่อลาย 5×5 (25 แผ่น)</option>
+              </select>
+              <select id="selRightMode" style="font-size:10px;padding:1px 3px">
+                <option value="seamless" selected>พรีวิวเนื้อผ้า Seamless</option>
+                <option value="machine">รหัส Storage เครื่องทอ</option>
+              </select>
+            </div>
+            <canvas id="storageCanvas" class="bevel-inset"></canvas>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Status Bar -->
+    <footer class="ntc-statusbar bevel-inset">
+      <div class="status-left" id="cursorStatus">
+        โหมดวาด: ดินสอ/แปรง (B) • ขนาด 1 px • รหัสสี: C1 • วาดทะลุขอบ 4 ทิศทาง ON
+      </div>
+      <div class="status-right" id="fileStatus">
+        ขนาด: 48 × 36 px • ระบบพร้อมส่งออก .MD
+      </div>
+    </footer>
+
+  </div>
+
+  <!-- ====================================================================
+       AUTHENTIC "MacChild window" FLOATING MODAL DIALOGS
+       ==================================================================== -->
+
+  <!-- Modal 1: Machine Settings & Export (.MD / BMP / PNG / PCX / WAC) -->
+  <div class="modal-overlay hidden" id="modalMachineSettings">
+    <div class="macchild-window bevel-outset" style="width: 520px">
+      <div class="macchild-titlebar">
+        <span>⚙️ MacChild window — Machine Configuration &amp; File Export</span>
+        <div class="macchild-controls">
+          <button type="button" class="macchild-btn" id="btnCloseMachineModal">✕</button>
+        </div>
+      </div>
+      <div class="macchild-body">
+        
+        <fieldset class="dialog-fieldset">
+          <legend class="dialog-legend">พารามิเตอร์เครื่องทอผ้า NTC (.MD Header 1,024 Bytes)</legend>
+          <div class="dialog-grid-2">
+            <div class="dialog-field">
+              <label for="inpPatternName">ชื่อไฟล์ในเครื่อง (0x0A):</label>
+              <input type="text" id="inpPatternName" maxlength="11" value="JACQ3C.MD" />
+            </div>
+            <div class="dialog-field">
+              <label for="inpMode">โหมดคอมไพล์ (0x1B1):</label>
+              <select id="inpMode">
+                <option value="1" selected>Mode 1 (Feeder/Tuck Mask)</option>
+                <option value="2">Mode 2 (Direct Expand)</option>
+              </select>
+            </div>
+            <div class="dialog-field">
+              <label for="inpGauge">ความละเอียด (Gauge 0x1E):</label>
+              <select id="inpGauge">
+                <option value="14">14G</option>
+                <option value="16">16G</option>
+                <option value="18">18G</option>
+                <option value="20" selected>20G</option>
+                <option value="22">22G</option>
+                <option value="24">24G</option>
+                <option value="28">28G</option>
+                <option value="0">0G</option>
+              </select>
+            </div>
+            <div class="dialog-field">
+              <label for="inpNeedles">จำนวนเข็มกระบอก (0x08):</label>
+              <select id="inpNeedles">
+                <option value="1480">1480N</option>
+                <option value="1656">1656N</option>
+                <option value="1872">1872N</option>
+                <option value="1920" selected>1920N</option>
+                <option value="2640">2640N</option>
+                <option value="0">0N</option>
+              </select>
+            </div>
+            <div class="dialog-field">
+              <label for="inpFeeders">จำนวน Feeder/แถว (0x28):</label>
+              <input type="number" id="inpFeeders" min="1" max="12" value="3" />
+            </div>
+            <div class="dialog-field">
+              <label for="inpKnitTran">ตารางควบคุม 0x200:</label>
+              <select id="inpKnitTran">
+                <option value="1" selected>1: ถักปกติ (Single Pass)</option>
+                <option value="2">2: ขอบ/ทำซ้ำ 30,000 รอบ</option>
+              </select>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="dialog-fieldset">
+          <legend class="dialog-legend">ปรับขนาดผืนผ้า (Canvas Dimensions)</legend>
+          <div class="dialog-grid-2">
+            <div class="dialog-field">
+              <label for="inpWidth">ความกว้าง (Width / พิกเซล):</label>
+              <input type="number" id="inpWidth" min="4" max="16384" value="48" />
+            </div>
+            <div class="dialog-field">
+              <label for="inpHeight">ความสูง (Height / แถว):</label>
+              <input type="number" id="inpHeight" min="4" max="16384" value="36" />
+            </div>
+          </div>
+          <div style="margin-top:6px;display:flex;justify-content:flex-end">
+            <button type="button" class="win-btn" id="btnApplySize">ปรับขนาดผืนผ้า</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="dialog-fieldset">
+          <legend class="dialog-legend">สรุปข้อมูลไบนารีไฟล์เครื่องทอ .MD</legend>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:11px">
+            <div>ขนาดไฟล์ .MD ทั้งหมด: <strong id="statFileBytes">-</strong></div>
+            <div>ขนาดไฟล์ .BMP (24-bit): <strong id="statBmpBytes">-</strong></div>
+            <div>ขนาด Payload บีบอัด: <strong id="statPayloadBytes">-</strong></div>
+            <div>ขนาดตาราง Storage: <strong id="statStorageDim">-</strong></div>
+            <div>จำนวน Token บีบอัด: <strong id="statTokens">-</strong></div>
+          </div>
+        </fieldset>
+
+        <fieldset class="dialog-fieldset">
+          <legend class="dialog-legend">รูปแบบการส่งออกไฟล์ (Export Format)</legend>
+          <div style="display:flex;gap:6px;align-items:center">
+            <select id="selExportFormat" style="flex:1">
+              <option value="MD" selected>ส่งออกไฟล์เครื่องทอ: .MD (PaiLung NTC SC)</option>
+              <option value="BMP24">ส่งออกไฟล์ภาพ: .BMP (24-bit RGB แท้)</option>
+              <option value="BMP8">ส่งออกไฟล์ภาพ: .BMP (8-bit Indexed Palette)</option>
+              <option value="PNG">ส่งออกไฟล์ภาพ: .PNG (1×1 Tile ผืนเดี่ยว)</option>
+              <option value="PNG3X3">ส่งออกไฟล์ภาพ: .PNG (3×3 ต่อลาย Seamless Sheet)</option>
+              <option value="WAC">ส่งออกไฟล์เครื่องทอ: .WAC (PaiLung 3J)</option>
+              <option value="PCX">ส่งออกไฟล์: .PCX (ZSoft RLE)</option>
+            </select>
+            <button type="button" class="win-btn" id="btnExportMd" style="font-weight:bold;color:#000080">💾 ดาวน์โหลดไฟล์</button>
+          </div>
+        </fieldset>
+
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="win-btn" id="btnDoneMachineModal">ตกลง / ปิดหน้าต่าง</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Feeder KNIT / TUCK Matrix Dialog (Exact style from ui_101.png) -->
+  <div class="modal-overlay hidden" id="modalFeederMatrix">
+    <div class="macchild-window bevel-outset" style="width: 580px">
+      <div class="macchild-titlebar">
+        <span>⚡ MacChild window — Feeder KNIT / TUCK Matrix (0x40..0xFF)</span>
+        <div class="macchild-controls">
+          <button type="button" class="macchild-btn" id="btnCloseFeederModal">✕</button>
+        </div>
+      </div>
+      <div class="macchild-body">
+        <p style="margin:0 0 6px 0;color:#374151">
+          คลิกในตารางเพื่อสลับการทำงานของ Feeder แต่ละตัว: <strong style="color:#16a34a">K (ถักนิต)</strong>, <strong style="color:#d97706">T (คล้องทัก)</strong>, หรือ <strong style="color:#6b7280">· (ลอยเข็ม)</strong>
+        </p>
+        <div class="feeder-table-scroll bevel-inset">
+          <table class="feeder-table">
+            <thead>
+              <tr>
+                <th>Feeder</th>
+                <th>C1</th>
+                <th>C2</th>
+                <th>C3</th>
+                <th>C4</th>
+                <th>C5</th>
+                <th>C6</th>
+                <th>C7</th>
+              </tr>
+            </thead>
+            <tbody id="feederMatrixBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="win-btn" id="btnDoneFeederModal">ตกลง / นำไปใช้</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: USB DIRLOAD / DIRSAVE Native File Browser -->
+  <div class="modal-overlay hidden" id="modalUsbExplorer">
+    <div class="macchild-window bevel-outset" style="width: 540px">
+      <div class="macchild-titlebar">
+        <span>🔌 MacChild window — USB Drive &amp; Directory Manager</span>
+        <div class="macchild-controls">
+          <button type="button" class="macchild-btn" id="btnCloseUsbModal">✕</button>
+        </div>
+      </div>
+      <div class="macchild-body">
+        <div style="display:flex;gap:6px;align-items:center">
+          <button type="button" class="win-btn" id="btnMountUsb">📁 เลือกโฟลเดอร์ USB</button>
+          <button type="button" class="win-btn" id="btnSaveUsbDirect" style="color:#000080;font-weight:bold">⚡ DIRSAVE บันทึกไฟล์ลง USB ทันที</button>
+          <span id="usbFolderBadge" style="margin-left:auto;color:#4b5563">พร้อมเชื่อมต่อ</span>
+        </div>
+        <input type="file" id="dirInputFallback" webkitdirectory directory multiple style="display:none" />
+        <div class="usb-file-list bevel-inset" id="usbFileList">
+          <div style="text-align:center;color:#6b7280;padding:16px">
+            รองรับไฟล์ .MD, .BMP, .PNG, .PCX, .WAC โดยตรง
+          </div>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="win-btn" id="btnCloseUsbModalDone">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Presets -->
+  <div class="modal-overlay hidden" id="modalPresets">
+    <div class="macchild-window bevel-outset" style="width: 440px">
+      <div class="macchild-titlebar">
+        <span>🎨 MacChild window — เลือกลายตัวอย่าง (Pattern Presets)</span>
+        <div class="macchild-controls">
+          <button type="button" class="macchild-btn" id="btnClosePresetsModal">✕</button>
+        </div>
+      </div>
+      <div class="macchild-body">
+        <div class="dialog-field">
+          <label for="selPreset">เลือกลายแพทเทิร์น:</label>
+          <select id="selPreset" size="6" style="height:140px">
+            <option value="jacquard-3c" selected>ลาย Seamless Jacquard 4 ทิศ (48×36)</option>
+            <option value="argyle-seamless">ลาย Seamless Argyle Diamond (64×64)</option>
+            <option value="houndstooth">ลาย Seamless Houndstooth (32×32)</option>
+            <option value="letter-l">ลาย H-13A Letter L (Mode 2, 100×60)</option>
+            <option value="stripes-7c">ลาย 7-Color Stripes (100×60)</option>
+            <option value="huge-5000">ตารางใหญ่พิเศษ 5,000×5,000 (25 ล้านพิกเซล)</option>
+          </select>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="win-btn" id="btnLoadSelectedPreset" style="font-weight:bold;color:#000080">โหลดลายนี้</button>
+        <button type="button" class="win-btn" id="btnCancelPresetsModal">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="./md_codec.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

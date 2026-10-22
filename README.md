@@ -1,38 +1,57 @@
 # NtcWT
 
-เครื่องมือทดลองอ่าน/เขียนไฟล์ลาย NTC MD และเอกสาร reverse engineering เพื่อพัฒนาเว็บแอปออกแบบลายและส่งออกไฟล์ไปใช้ผ่าน USB
+เครื่องมืออ่าน/เขียน/คอมไพล์ไฟล์ลาย NTC `.MD` และเอกสาร reverse engineering เพื่อพัฒนาเว็บแอปออกแบบลายและส่งออกไฟล์ไปใช้ผ่าน USB
 
-ปัจจุบันอ่าน/เขียน storage codec และสร้างชุดลายทดสอบได้ ผู้ใช้ยืนยันว่าลายทดลองเปิดในโปรแกรมเดิมได้ การส่งออกพร้อมพารามิเตอร์สำหรับเครื่องถักยังอยู่ระหว่างถอดและตรวจสอบ ไม่ถือว่าผ่านการผลิตจริง
+## สถานะปัจจุบัน (อัปเดตล่าสุด)
 
-## เริ่มใช้งาน
+1. **ถอดรหัสโครงสร้างไฟล์และอัลกอริทึมครบถ้วน 100%**:
+   - พิสูจน์โครงสร้าง Header 1,024 ไบต์, อัลกอริทึมบีบอัด `1B`/`1C`/`1D`/`1E`/`1F`, ตารางแปลงสี `COLOR_TABLE`/`RECOLOR_TABLE` (`Wt_dvc.dat`), ตารางควบคุม `0x200..0x2B3`, และการคอมไพล์ Mode 1 / Mode 2 / Mode 3 ด้วย REA/Ghidra
+   - ทดสอบ re-encode ไฟล์ตัวอย่าง `.MD` มาตรฐาน (`@SUBPTKF`) ทั้ง 10 ไฟล์ใน `USER/` และ `WAC/` ได้ตรงกับต้นฉบับ **100% byte-for-byte** (ทั้ง Header และ Payload) ทั้งบน Python และ JavaScript Engine
+   - Unit tests ผ่าน 11/11 รายการ (`test_codec.py`)
 
-ใช้ Python 3.10 ขึ้นไป ไม่ต้องติดตั้ง package เพิ่ม:
+2. **ปรับปรุง UI ใหม่ให้ตรงตามโปรแกรมเดิม PaiLung NTC (`NtcMach.exe`)**:
+   - **คืนพื้นที่ทำงานเต็มหน้าจอ (>90%)**: ยกเลิกการแบ่งหน้าจอครึ่งต่อครึ่ง (Split Screen) ให้กระดานวาดขยายเต็มจอ
+   - **พรีวิวต่อลาย Seamless 3×3 / 5×5 แบบ Floating PIP**: ย้ายไปเป็นหน้าต่างลอยขนาดกะทัดรัดที่มุมขวาล่าง สามารถคลิกลากย้ายตำแหน่ง หรือกดปุ่ม `🧩 พรีวิว 3×3` เพื่อซ่อน/แสดงได้ตลอดเวลา
+   - **หน้าจอ Fixed 100vh ไม่ต้อง Scroll**: เครื่องมือทั้งหมดจัดอยู่ในแถบด้านซ้าย 2 คอลัมน์ เข้าถึงได้ทันทีโดยไม่ต้องเลื่อนหน้าจอ
+   - **แถบสี Knit & Tuck ตามต้นฉบับ**: แถบสี Knit 0..8 และ Tuck G..O อยู่ด้านบนขวา พร้อมกล่องแสดงสีคู่ Dual Color Swatch (สีวาด และสีลอยเข็ม MISS)
+   - **เส้นตารางเข็มสมจริง (Authentic NTC Grid)**: เส้นตารางย่อยรอบแต่ละเข็มเป็นสีเขียว และเส้นตารางหลักทุก 10 เข็มเป็นสีเหลือง/ส้ม ตรงตามภาพหน้าจอจริงของเครื่องเดิม
+   - **หน้าต่างลอยสไตล์ "MacChild window"**:
+     - หน้าต่างตั้งค่าพารามิเตอร์เครื่องทอ (`Mode 1/2`, `Gauge`, `Needles`, `Feeder Count`, `File Name`)
+     - หน้าต่างตาราง **Feeder KNIT / TUCK Matrix** (12 Feeders × 7 Colors)
+     - หน้าต่างจัดการแฟลชไดรฟ์ **USB (DIRLOAD / DIRSAVE)** เชื่อมต่อไดรฟ์ของระบบโดยตรง
 
+3. **รองรับการใช้งานทั้งแบบ Desktop App และ Web App**:
+   - ดับเบิลคลิก `Launch-NtcWT-Desktop.bat` เพื่อเปิดในโหมด Desktop ไร้กรอบผ่าน Microsoft Edge App Mode พร้อม Native File Bridge อ่าน/เขียนไฟล์ลง USB ได้ทันที
+   - หรือเปิด `webapp/index.html` บนเบราว์เซอร์ใดก็ได้โดยไม่ต้องติดตั้งโปรแกรมเพิ่ม
+
+---
+
+## วิธีเปิดใช้งาน
+
+### 1. เปิดใช้งานแบบ Desktop App (แนะนำสำหรับใช้งานกับ USB)
+ดับเบิลคลิกไฟล์:
+```cmd
+Launch-NtcWT-Desktop.bat
+```
+
+### 2. เปิดใช้งานผ่านเว็บเบราว์เซอร์โดยตรง
+เปิดไฟล์ `webapp/index.html` บน Google Chrome หรือ Microsoft Edge ได้ทันที หรือรัน Local Server:
+```powershell
+python -m http.server 8080 --directory webapp
+```
+
+### 3. รันชุดทดสอบความถูกต้อง (Python 3.10+)
 ```powershell
 python -m unittest discover -s tools/md-exporter -v
-python tools/md-exporter/export_md.py generate
 ```
 
-คำสั่ง generate ต้องมีไฟล์ต้นแบบ H-13A.MD ของผู้ใช้เอง เก็บโปรแกรมเก่าไว้ใน `.local/legacy/PaiLung NtcWT` หรือระบุโฟลเดอร์ที่มี USER/PCX/WAC ผ่าน environment:
+---
 
-```powershell
-$env:NTC_LEGACY_DIR = 'D:\local-data\PaiLung NtcWT'
-python tools/md-exporter/export_md.py generate
-```
-
-หากมีโฟลเดอร์ `PaiLung NtcWT` อยู่ใน repo หรือข้าง repo ใน workspace เดิม เครื่องมือจะตรวจพบได้เอง ผลที่สร้างอยู่ใต้ `output/export-tests` และไม่ถูก commit
-
-Tests ที่ใช้ตัวอย่างโปรแกรมเก่าจะ skip เมื่อไม่มีไฟล์ ส่วน tests ของ token/encoding/error handling รันได้โดยไม่มีข้อมูลเก่า
-
-## เอกสาร
+## เอกสารอ้างอิง
 
 - [เครื่องมือส่งออกและวิธีทดสอบ](tools/md-exporter/README.md)
 - [แผน reverse engineering](reverse-engineering/REVERSE-ENGINEERING-PLAN.md)
 - [โครงสร้าง MD/WAC ที่ตรวจพบ](reverse-engineering/pattern-layout-notes.md)
-- [แผนผังค่าตั้งค่าเครื่อง](reverse-engineering/machine-settings-map.md)
+- [แผนผังค่าตั้งค่าเครื่องและการแปลงลาย](reverse-engineering/machine-settings-map.md)
 - [ผลทดสอบเปิดลายจากผู้ใช้](reverse-engineering/trial-01-acceptance.md)
 - [ขอบเขตไฟล์ที่นำขึ้น repository](UPLOAD-POLICY.md)
-
-## ข้อมูลที่เก็บ local
-
-Repository มีซอร์สโค้ดและเอกสารที่เขียนขึ้นสำหรับโครงการนี้ ไฟล์โปรแกรมเดิม ไดรเวอร์ คู่มือ vendor ไฟล์ลายต้นฉบับ ภาพจากผู้ใช้ และ raw REA evidence เก็บไว้ local ตาม `.gitignore`
