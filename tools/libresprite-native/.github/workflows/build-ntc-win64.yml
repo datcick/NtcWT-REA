@@ -1,0 +1,83 @@
+name: Build LibreSprite NTC Edition (Windows x64)
+
+on:
+  push:
+    branches: [ master, main ]
+    tags:
+      - '*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: 'true'
+
+    - uses: msys2/setup-msys2@v2
+      with:
+        msystem: UCRT64
+        release: false
+        update: false
+        install: >-
+          base-devel
+          git
+          mingw-w64-ucrt-x86_64-nodejs
+          mingw-w64-ucrt-x86_64-openssl
+          mingw-w64-ucrt-x86_64-gcc
+          mingw-w64-ucrt-x86_64-cmake
+          mingw-w64-ucrt-x86_64-make
+          mingw-w64-ucrt-x86_64-freetype
+          mingw-w64-ucrt-x86_64-giflib
+          mingw-w64-ucrt-x86_64-libjpeg-turbo
+          mingw-w64-ucrt-x86_64-libpng
+          mingw-w64-ucrt-x86_64-libwebp
+          mingw-w64-ucrt-x86_64-pixman
+          mingw-w64-ucrt-x86_64-SDL2
+          mingw-w64-ucrt-x86_64-SDL2_image
+          mingw-w64-ucrt-x86_64-tinyxml2
+          mingw-w64-ucrt-x86_64-zlib
+          mingw-w64-ucrt-x86_64-libarchive
+
+    - name: Patch LibreSprite for PaiLung NTC
+      shell: bash
+      run: |
+        echo "Injecting NTC Codec and File Format into CMakeLists.txt..."
+        sed -i 's/file\/bmp_format.cpp/file\/bmp_format.cpp\n  file\/ntc_codec.cpp\n  file\/ntc_format.cpp/' src/app/CMakeLists.txt
+        echo "CMakeLists patched successfully."
+
+    - name: Compile LibreSprite (NTC Edition)
+      shell: msys2 {0}
+      run: |
+        mkdir -p build
+        cd build
+        cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release ..
+        make -j 4
+        cd ..
+        rm -f build/bin/gen.exe
+        node packaging/windows/package_win.js build/bin/libresprite.exe
+
+    - name: Package NTC Edition ZIP
+      shell: pwsh
+      run: |
+        Compress-Archive -Path build/bin/* -DestinationPath "libresprite-ntc-win64.zip"
+
+    - name: Upload Production Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: libresprite-ntc-windows-x86_64
+        path: libresprite-ntc-win64.zip
+
+    - name: Create GitHub Release
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: softprops/action-gh-release@v2
+      with:
+        files: libresprite-ntc-win64.zip
+        name: LibreSprite NTC Edition ${{ github.ref_name }}
+        draft: false
+        prerelease: false
