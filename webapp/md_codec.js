@@ -472,13 +472,14 @@
       }
       return { width: lw, height: lh, cells: logicalCodes };
     } else {
-      // Mode 2 / Mode 3: extract active columns and un-mirror horizontally
-      const lh = mode === 2 ? Math.max(1, Math.floor(raster.height / fCnt)) : raster.height;
+      // Mode 2 / Mode 3: extract active columns and un-mirror horizontally.
+      // Every storage row is kept: Mode 2 rows are already one row per feeder pass (H-13A.MD alternates
+      // knit and tuck rows), so taking every fCnt-th row would drop the tuck passes.
+      const lh = raster.height;
       const logicalCodes = new Uint8Array(lw * lh);
       logicalCodes.fill(9);
       for (let ly = 0; ly < lh; ly++) {
-        const sy = mode === 2 ? ly * fCnt : ly;
-        const rowOffset = sy * raster.width;
+        const rowOffset = ly * raster.width;
         for (let sx = 0; sx < Math.min(lw, raster.width); sx++) {
           const lx = lw - 1 - sx;
           logicalCodes[ly * lw + lx] = raster.cells[rowOffset + sx];
@@ -492,7 +493,9 @@
     const mode = settings.mode || 1;
     const feederCount = Math.max(1, settings.feederCount || 1);
     const storageWidth = calcStorageWidth(designWidth);
-    const storageHeight = designHeight * feederCount;
+    // Mode 1 expands each drawn row once per feeder; in Modes 2/3 each drawn row is one machine row
+    // (compile_mode2 with expand_feeders=False in tools/md-exporter/md_codec.py).
+    const storageHeight = mode === 1 ? designHeight * feederCount : designHeight;
     const cTable = settings.cTable || DEFAULT_CTABLE;
     const cTableCodes = Array.from(cTable).map((c) => (c !== 0xff ? RECOLOR_TABLE[c] : -1));
 
@@ -529,16 +532,12 @@
         }
       }
     } else {
-      let outRow = 0;
       for (let ly = 0; ly < designHeight; ly++) {
         const rowStartDesign = ly * designWidth;
-        for (let f = 0; f < feederCount; f++) {
-          const outStart = outRow * storageWidth;
-          for (let lx = 0; lx < designWidth; lx++) {
-            const sx = designWidth - 1 - lx;
-            cells[outStart + sx] = designCells[rowStartDesign + lx];
-          }
-          outRow++;
+        const outStart = ly * storageWidth;
+        for (let lx = 0; lx < designWidth; lx++) {
+          const sx = designWidth - 1 - lx;
+          cells[outStart + sx] = designCells[rowStartDesign + lx];
         }
       }
     }

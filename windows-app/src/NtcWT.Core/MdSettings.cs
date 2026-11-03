@@ -1,0 +1,115 @@
+namespace NtcWT.Core;
+
+/// <summary>
+/// Machine settings stored in the 1,024-byte NTC header.
+/// Zero means "not set" for numeric fields, matching the JS codec's `||` defaults.
+/// </summary>
+public sealed class MdSettings
+{
+    public const int MaxFeeders = 24;
+
+    public string PatternName { get; set; } = "PATTERN.MD";
+    public string DateCode { get; set; } = "20261022";
+    /// <summary>Original header bytes 0x00..0x07 ("m N\n" or "@HDR  SC").</summary>
+    public byte[]? RawPrefix8 { get; set; }
+    /// <summary>Original header bytes 0x16..0x1D, kept so re-saved files stay byte-identical.</summary>
+    public byte[]? RawDate8 { get; set; }
+    /// <summary>Original header bytes 0x160..0x1AF.</summary>
+    public byte[]? RawRoll80 { get; set; }
+
+    public int Mode { get; set; } = 1;
+    public int Gauge { get; set; } = 20;
+    public int Needles { get; set; }
+    public int FeederCount { get; set; } = 3;
+    public int HeaderCField { get; set; }
+
+    public int LogicalWidth { get; set; }
+    public int LogicalHeight { get; set; }
+    public int LogicalHeight2 { get; set; }
+    public int StorageWidth { get; set; }
+    public int StorageHeight { get; set; }
+
+    public uint[] KnitMasks { get; set; } = new uint[MaxFeeders];
+    public uint[] TuckMasks { get; set; } = new uint[MaxFeeders];
+    public byte[]? CTable { get; set; }
+
+    public int KnitTran { get; set; } = 1;
+    public int ThreeFourWay { get; set; }
+    public bool SlvEnabled { get; set; }
+    public int SlvValue { get; set; }
+    public int WidthFfe6 { get; set; }
+
+    /// <summary>Write the "@HDR  3J" WAC prefix instead of "@HDR  SC".</summary>
+    public bool WacFormat { get; set; }
+
+    public MdSettings Clone()
+    {
+        var c = (MdSettings)MemberwiseClone();
+        c.KnitMasks = (uint[])KnitMasks.Clone();
+        c.TuckMasks = (uint[])TuckMasks.Clone();
+        c.CTable = (byte[]?)CTable?.Clone();
+        c.RawPrefix8 = (byte[]?)RawPrefix8?.Clone();
+        c.RawDate8 = (byte[]?)RawDate8?.Clone();
+        c.RawRoll80 = (byte[]?)RawRoll80?.Clone();
+        return c;
+    }
+
+    /// <summary>Settings for a fresh design: storage geometry and preserved raw bytes are cleared.</summary>
+    public MdSettings CloneForNewDesign()
+    {
+        var c = Clone();
+        c.RawPrefix8 = null;
+        c.RawDate8 = null;
+        c.RawRoll80 = null;
+        c.LogicalWidth = c.LogicalHeight = c.LogicalHeight2 = 0;
+        c.StorageWidth = c.StorageHeight = 0;
+        c.HeaderCField = 0;
+        c.WidthFfe6 = 0;
+        return c;
+    }
+}
+
+public sealed class MachinePreset
+{
+    public required string Id { get; init; }
+    public required string Label { get; init; }
+    public int Mode { get; init; }
+    public int Gauge { get; init; }
+    public int Needles { get; init; }
+    public int FeederCount { get; init; }
+    public int ThreeFourWay { get; init; } = 1;
+    public uint[] KnitMasks { get; init; } = [];
+    public uint[] TuckMasks { get; init; } = [];
+    public bool SlvEnabled { get; init; }
+    public int SlvValue { get; init; }
+
+    public void ApplyTo(MdSettings s)
+    {
+        s.Mode = Mode;
+        s.Gauge = Gauge;
+        s.Needles = Needles;
+        s.FeederCount = FeederCount;
+        s.HeaderCField = 0;
+        s.KnitTran = 1;
+        s.ThreeFourWay = ThreeFourWay;
+        s.SlvEnabled = SlvEnabled;
+        s.SlvValue = SlvValue;
+        s.KnitMasks = new uint[MdSettings.MaxFeeders];
+        s.TuckMasks = new uint[MdSettings.MaxFeeders];
+        KnitMasks.CopyTo(s.KnitMasks, 0);
+        TuckMasks.CopyTo(s.TuckMasks, 0);
+    }
+
+    public static readonly MachinePreset[] All =
+    [
+        new() { Id = "WAC_3C_JACQ", Label = "WAC-3800 / PaiLung 3C Jacquard (Mode 1, 3 Feeders)",
+                Mode = 1, Gauge = 24, Needles = 1872, FeederCount = 3, KnitMasks = [0x01, 0x02, 0x04], TuckMasks = [0, 0, 0] },
+        new() { Id = "WAC_4C_JACQ", Label = "WAC-3800 / PaiLung 4C Jacquard (Mode 1, 4 Feeders)",
+                Mode = 1, Gauge = 24, Needles = 1872, FeederCount = 4, ThreeFourWay = 2,
+                KnitMasks = [0x01, 0x02, 0x04, 0x08], TuckMasks = [0, 0, 0, 0] },
+        new() { Id = "STRIPER_2C", Label = "PaiLung Striper / Direct 2C (Mode 2, 2 Feeders)",
+                Mode = 2, Gauge = 20, Needles = 1656, FeederCount = 2 },
+        new() { Id = "MODE3_SLV", Label = "Mode 3 SLV Pattern (Mode 3, SLV = 70)",
+                Mode = 3, Gauge = 20, Needles = 1920, FeederCount = 1, SlvEnabled = true, SlvValue = 70 },
+    ];
+}

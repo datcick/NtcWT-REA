@@ -138,6 +138,9 @@ node tools/libresprite-extension/core/ntc_cli.js export preview.bmp OUTPUT.MD --
 
 # 3. ตรวจสอบข้อมูล Header 1,024 ไบต์และสถิติการบีบอัด RLE ของไฟล์ .MD
 node tools/libresprite-extension/core/ntc_cli.js inspect "WAC/A.MD"
+
+# ตรวจสอบ Pre-Flight โดยไม่คอมไพล์ (รับได้ทั้ง .BMP และ .MD; exit code 1 เมื่อไม่ผ่าน)
+node tools/libresprite-extension/core/ntc_cli.js validate preview.bmp --preset WAC_3C_JACQ
 ```
 
 ---

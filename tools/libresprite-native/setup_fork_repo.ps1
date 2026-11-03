@@ -11,9 +11,12 @@ param(
     [string]$WorkingDir = "$PSScriptRoot\..\..\LibreSprite-NTC"
 )
 
-$GitExe = "C:\Users\arunt\AppData\Local\GitHubDesktop\app-3.6.7\resources\app\git\cmd\git.exe"
-if (-not (Test-Path $GitExe)) {
-    $GitExe = "git"
+$GitExe = "git"
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    # Fall back to the Git bundled with GitHub Desktop (any installed version)
+    $Bundled = Get-ChildItem "$env:LOCALAPPDATA\GitHubDesktop\app-*\resources\app\git\cmd\git.exe" -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if ($Bundled) { $GitExe = $Bundled.FullName }
 }
 
 Write-Host "==========================================================" -ForegroundColor Cyan

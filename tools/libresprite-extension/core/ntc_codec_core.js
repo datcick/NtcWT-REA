@@ -597,12 +597,13 @@
       }
       return { width: lw, height: lh, cells: logicalCodes, settings };
     } else {
-      const lh = mode === 2 ? Math.max(1, Math.floor(raster.height / fCnt)) : raster.height;
+      // Every storage row is kept: Mode 2 rows are already one row per feeder pass (H-13A.MD alternates
+      // knit and tuck rows), so taking every fCnt-th row would drop the tuck passes.
+      const lh = raster.height;
       const logicalCodes = new Uint8Array(lw * lh);
       logicalCodes.fill(9);
       for (let ly = 0; ly < lh; ly++) {
-        const sy = mode === 2 ? ly * fCnt : ly;
-        const rowOffset = sy * raster.width;
+        const rowOffset = ly * raster.width;
         for (let sx = 0; sx < Math.min(lw, raster.width); sx++) {
           const lx = lw - 1 - sx;
           logicalCodes[ly * lw + lx] = raster.cells[rowOffset + sx];

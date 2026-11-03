@@ -16,8 +16,13 @@ if not exist "%LS_APPDATA%\scripts" mkdir "%LS_APPDATA%\scripts"
 if not exist "%LS_APPDATA%\palettes" mkdir "%LS_APPDATA%\palettes"
 
 copy /Y "%SCRIPT_DIR%palettes\PaiLung_NTC.gpl" "%LS_APPDATA%\palettes\" >nul
-copy /Y "%SCRIPT_DIR%libresprite\ntc_import.js" "%LS_APPDATA%\scripts\" >nul
-copy /Y "%SCRIPT_DIR%libresprite\ntc_export.js" "%LS_APPDATA%\scripts\" >nul
+:: Copy scripts, filling in this user's scripts folder (JS string, so backslashes are doubled)
+for %%F in (ntc_import.js ntc_export.js) do (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+      "$dir = (Join-Path $env:APPDATA 'LibreSprite\scripts').Replace('\', '\\');" ^
+      "$src = [IO.File]::ReadAllText('%SCRIPT_DIR%libresprite\%%F');" ^
+      "[IO.File]::WriteAllText((Join-Path $env:APPDATA 'LibreSprite\scripts\%%F'), $src.Replace('__NTC_SCRIPTS_DIR__', $dir), (New-Object Text.UTF8Encoding $false))"
+)
 
 if not exist "%LS_APPDATA%\scripts\gui" mkdir "%LS_APPDATA%\scripts\gui"
 if not exist "%LS_APPDATA%\scripts\core" mkdir "%LS_APPDATA%\scripts\core"

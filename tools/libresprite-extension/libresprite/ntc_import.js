@@ -8,6 +8,8 @@
 (function () {
   'use strict';
 
-  var LAUNCH_BAT = 'C:/Users/arunt/AppData/Roaming/LibreSprite/scripts/gui/launch_import.bat';
+  // install_extension.bat fills this in with %APPDATA%\LibreSprite\scripts
+  var SCRIPTS_DIR = '__NTC_SCRIPTS_DIR__';
+  var LAUNCH_BAT = SCRIPTS_DIR + '\\gui\\launch_import.bat';
   app.launch(LAUNCH_BAT);
 })();

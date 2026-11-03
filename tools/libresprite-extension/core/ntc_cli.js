@@ -120,8 +120,82 @@ function runExport(args) {
   const bmpBuffer = fs.readFileSync(fullBmpPath);
   const allowQuantize = Boolean(args['allow-quantize']);
   const bmp = NtcCore.decodeBmp(new Uint8Array(bmpBuffer), allowQuantize);
+  const settings = resolveExportSettings(args, fullBmpPath, outputMdPath);
 
-  // Determine settings: Sidecar -> Preset -> CLI args -> Defaults
+  // Pre-flight validation
+  const validation = NtcCore.validatePatternBeforeCompile(bmp.cells, bmp.width, bmp.height, settings);
+  if (!printValidation(validation) && !args.force) {
+    console.error('\nExport aborted due to validation errors. Use --force to override.');
+    process.exit(1);
+  }
+
+  // Compile pattern
+  const compiled = NtcCore.compilePattern(bmp.width, bmp.height, bmp.cells, settings, { force: Boolean(args.force) });
+  const fullMdPath = path.resolve(outputMdPath);
+  fs.writeFileSync(fullMdPath, Buffer.from(compiled.fileBytes));
+
+  // Write updated sidecar
+  const outDir = path.dirname(fullMdPath);
+  const outBase = path.basename(fullMdPath, path.extname(fullMdPath));
+  const outSidecar = path.join(outDir, `${outBase}.ntc.json`);
+  fs.writeFileSync(outSidecar, NtcCore.generateSidecarJson(compiled.settings), 'utf8');
+
+  console.log(`\nSuccessfully compiled and exported: ${path.basename(fullMdPath)}`);
+  console.log(`  File Size:       ${compiled.fileBytes.length.toLocaleString()} bytes`);
+  console.log(`  Dimensions:      ${compiled.width} x ${compiled.height} (Logical: ${bmp.width} x ${bmp.height})`);
+  console.log(`  Mode:            Mode ${compiled.settings.mode}`);
+  console.log(`  Feeders:         ${compiled.settings.feederCount}`);
+  console.log(`  Tokens:          RLE 1B=${compiled.stats.rle1B}, Block 1C=${compiled.stats.block1C}, Long 1E=${compiled.stats.long1E}, Literals=${compiled.stats.literal}`);
+  console.log(`  Output Path:     ${fullMdPath}`);
+  console.log(`  Sidecar Meta:    ${outSidecar}`);
+}
+
+// Prints warnings and errors; returns true when the pattern is valid.
+function printValidation(validation) {
+  if (validation.warnings.length > 0) {
+    console.log('\nValidation Warnings:');
+    validation.warnings.forEach(w => console.warn(`  [!] ${w.message}`));
+  }
+  if (!validation.isValid) {
+    console.error('\nValidation Errors:');
+    validation.issues.forEach(i => console.error(`  [X] ${i.message}`));
+  }
+  return validation.isValid;
+}
+
+function runValidate(args) {
+  const inputPath = args._[1];
+  if (!inputPath) {
+    console.error('Error: Missing .BMP or .MD file path to validate.');
+    process.exit(1);
+  }
+  const fullPath = path.resolve(inputPath);
+  if (!fs.existsSync(fullPath)) {
+    console.error(`Error: File not found: ${fullPath}`);
+    process.exit(1);
+  }
+
+  const rawBytes = new Uint8Array(fs.readFileSync(fullPath));
+  let design;
+  let settings;
+  if (path.extname(fullPath).toLowerCase() === '.bmp') {
+    design = NtcCore.decodeBmp(rawBytes, Boolean(args['allow-quantize']));
+    settings = resolveExportSettings(args, fullPath, fullPath);
+  } else {
+    const raster = NtcCore.decodeFile(rawBytes);
+    settings = raster.settings || NtcCore.parseHeaderSettings(raster.header);
+    design = settings.mode === 1 ? NtcCore.loadLogicalDesign(raster) : raster;
+  }
+
+  const validation = NtcCore.validatePatternBeforeCompile(design.cells, design.width, design.height, settings);
+  const ok = printValidation(validation);
+  console.log(`\n${path.basename(fullPath)}: ${design.width} x ${design.height}, Mode ${settings.mode}, ${settings.feederCount} feeders`);
+  console.log(ok ? 'Validation passed.' : 'Validation failed.');
+  if (!ok) process.exit(1);
+}
+
+// Determine settings: Sidecar -> Preset -> CLI args -> Defaults
+function resolveExportSettings(args, fullBmpPath, outputMdPath) {
   let settings = {};
   const baseName = path.basename(fullBmpPath, path.extname(fullBmpPath));
   const autoSidecar = path.join(path.dirname(fullBmpPath), `${baseName}.ntc.json`);
@@ -150,40 +224,7 @@ function runExport(args) {
   if (args['pattern-name']) settings.patternName = args['pattern-name'];
   else if (!settings.patternName) settings.patternName = path.basename(outputMdPath);
 
-  // Pre-flight validation
-  const validation = NtcCore.validatePatternBeforeCompile(bmp.cells, bmp.width, bmp.height, settings);
-  if (validation.warnings.length > 0) {
-    console.log('\nValidation Warnings:');
-    validation.warnings.forEach(w => console.warn(`  [!] ${w.message}`));
-  }
-  if (!validation.isValid) {
-    console.error('\nValidation Errors:');
-    validation.issues.forEach(i => console.error(`  [X] ${i.message}`));
-    if (!args.force) {
-      console.error('\nExport aborted due to validation errors. Use --force to override.');
-      process.exit(1);
-    }
-  }
-
-  // Compile pattern
-  const compiled = NtcCore.compilePattern(bmp.width, bmp.height, bmp.cells, settings, { force: Boolean(args.force) });
-  const fullMdPath = path.resolve(outputMdPath);
-  fs.writeFileSync(fullMdPath, Buffer.from(compiled.fileBytes));
-
-  // Write updated sidecar
-  const outDir = path.dirname(fullMdPath);
-  const outBase = path.basename(fullMdPath, path.extname(fullMdPath));
-  const outSidecar = path.join(outDir, `${outBase}.ntc.json`);
-  fs.writeFileSync(outSidecar, NtcCore.generateSidecarJson(compiled.settings), 'utf8');
-
-  console.log(`\nSuccessfully compiled and exported: ${path.basename(fullMdPath)}`);
-  console.log(`  File Size:       ${compiled.fileBytes.length.toLocaleString()} bytes`);
-  console.log(`  Dimensions:      ${compiled.width} x ${compiled.height} (Logical: ${bmp.width} x ${bmp.height})`);
-  console.log(`  Mode:            Mode ${compiled.settings.mode}`);
-  console.log(`  Feeders:         ${compiled.settings.feederCount}`);
-  console.log(`  Tokens:          RLE 1B=${compiled.stats.rle1B}, Block 1C=${compiled.stats.block1C}, Long 1E=${compiled.stats.long1E}, Literals=${compiled.stats.literal}`);
-  console.log(`  Output Path:     ${fullMdPath}`);
-  console.log(`  Sidecar Meta:    ${outSidecar}`);
+  return settings;
 }
 
 function runInspect(args) {
@@ -243,6 +284,9 @@ function main() {
       break;
     case 'inspect':
       runInspect(args);
+      break;
+    case 'validate':
+      runValidate(args);
       break;
     default:
       printUsage();

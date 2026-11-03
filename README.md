@@ -7,7 +7,7 @@
 1. **ถอดรหัสโครงสร้างไฟล์และอัลกอริทึมครบถ้วน 100%**:
    - พิสูจน์โครงสร้าง Header 1,024 ไบต์, อัลกอริทึมบีบอัด `1B`/`1C`/`1D`/`1E`/`1F`, ตารางแปลงสี `COLOR_TABLE`/`RECOLOR_TABLE` (`Wt_dvc.dat`), ตารางควบคุม `0x200..0x2B3`, และการคอมไพล์ Mode 1 / Mode 2 / Mode 3 ด้วย REA/Ghidra
    - ทดสอบ re-encode ไฟล์ตัวอย่าง `.MD` มาตรฐาน (`@SUBPTKF`) ทั้ง 10 ไฟล์ใน `USER/` และ `WAC/` ได้ตรงกับต้นฉบับ **100% byte-for-byte** (ทั้ง Header และ Payload) ทั้งบน Python และ JavaScript Engine
-   - Unit tests ผ่าน 11/11 รายการ (`test_codec.py`) และ 13/13 รายการ (`test_extension_parity.js`)
+   - Unit tests ผ่าน 11/11 รายการ (`test_codec.py`) และ 14/14 รายการ (`test_extension_parity.js`; 4 รายการ byte-for-byte ต้องมีโฟลเดอร์ไฟล์ตัวอย่าง `PaiLung NtcWT` หรือตั้ง `NTC_LEGACY_DIR`)
 
 2. **ปรับปรุง UI ใหม่ให้ตรงตามโปรแกรมเดิม PaiLung NTC (`NtcMach.exe`)**:
    - **คืนพื้นที่ทำงานเต็มหน้าจอ (>90%)**: ยกเลิกการแบ่งหน้าจอครึ่งต่อครึ่ง (Split Screen) ให้กระดานวาดขยายเต็มจอ
@@ -33,6 +33,9 @@
 ---
 
 ## วิธีเปิดใช้งาน
+
+### 0. โปรแกรม Windows (ใหม่ แนะนำ)
+ดับเบิลคลิก `windows-app\dist\NtcWT.exe` — โปรแกรม native ไฟล์เดียว ไม่ต้องลงอะไรเพิ่ม (รายละเอียด: [windows-app/README.md](windows-app/README.md))
 
 ### 1. เปิดใช้งานแบบ Desktop App (แนะนำสำหรับใช้งานกับ USB)
 ดับเบิลคลิกไฟล์:

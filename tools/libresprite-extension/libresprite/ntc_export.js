@@ -8,8 +8,10 @@
 (function () {
   'use strict';
 
-  var LAUNCH_BAT = 'C:\\Users\\arunt\\AppData\\Roaming\\LibreSprite\\scripts\\gui\\launch_export.bat';
-  var TEMP_PNG = 'C:\\Users\\arunt\\AppData\\Roaming\\LibreSprite\\scripts\\gui\\_active_canvas.png';
+  // install_extension.bat fills this in with %APPDATA%\LibreSprite\scripts
+  var SCRIPTS_DIR = '__NTC_SCRIPTS_DIR__';
+  var LAUNCH_BAT = SCRIPTS_DIR + '\\gui\\launch_export.bat';
+  var TEMP_PNG = SCRIPTS_DIR + '\\gui\\_active_canvas.png';
 
   var sprite = app.activeSprite;
   if (sprite) {

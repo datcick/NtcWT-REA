@@ -19,6 +19,11 @@ from typing import List
 ROOT_DIR = pathlib.Path(__file__).resolve().parent
 WEBAPP_DIR = ROOT_DIR / "webapp"
 PORT = 8765
+ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+ALLOWED_ORIGINS = {f"http://{host}" for host in ALLOWED_HOSTS}
+READ_EXTS = {".md", ".wac", ".bmp", ".pcx"}
+SAVE_EXTS = {".md", ".wac"}
+MAX_SAVE_BYTES = 16 * 1024 * 1024
 
 
 def list_windows_drives() -> List[str]:
@@ -49,8 +54,23 @@ class DesktopHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _is_trusted_request(self) -> bool:
+        # Reject other websites (CSRF) and DNS-rebinding hosts from reaching the file bridge.
+        if self.headers.get("Host", "") not in ALLOWED_HOSTS:
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None and origin not in ALLOWED_ORIGINS:
+            return False
+        fetch_site = self.headers.get("Sec-Fetch-Site")
+        if fetch_site is not None and fetch_site not in ("same-origin", "none"):
+            return False
+        return True
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/api/") and not self._is_trusted_request():
+            self._send_json({"error": "Forbidden"}, 403)
+            return
         if parsed.path == "/api/status":
             default_dirs = []
             for sub in ["PaiLung NtcWT/USER", "PaiLung NtcWT/WAC", "PaiLung NtcWT/PCX"]:
@@ -73,10 +93,9 @@ class DesktopHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json({"error": f"Directory not found: {target}"}, 400)
                 return
             files = []
-            valid_exts = {".md", ".wac", ".bmp", ".pcx"}
             try:
                 for entry in sorted(target.iterdir(), key=lambda e: e.name.lower()):
-                    if entry.is_file() and entry.suffix.lower() in valid_exts:
+                    if entry.is_file() and entry.suffix.lower() in READ_EXTS:
                         files.append({
                             "name": entry.name,
                             "path": str(entry),
@@ -92,6 +111,9 @@ class DesktopHandler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == "/api/readfile":
             qs = urllib.parse.parse_qs(parsed.query)
             fpath = pathlib.Path(qs.get("path", [""])[0])
+            if fpath.suffix.lower() not in READ_EXTS:
+                self._send_json({"error": f"Unsupported file type: {fpath.suffix}"}, 400)
+                return
             if not fpath.is_file():
                 self._send_json({"error": f"File not found: {fpath}"}, 404)
                 return
@@ -107,11 +129,23 @@ class DesktopHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
+        if not self._is_trusted_request():
+            self._send_json({"error": "Forbidden"}, 403)
+            return
         if parsed.path == "/api/dirsave":
             qs = urllib.parse.parse_qs(parsed.query)
             folder = pathlib.Path(qs.get("dir", [str(ROOT_DIR)])[0])
             filename = pathlib.Path(qs.get("name", ["CUSTOM.MD"])[0]).name
-            length = int(self.headers.get("Content-Length", "0"))
+            if pathlib.Path(filename).suffix.lower() not in SAVE_EXTS:
+                self._send_json({"error": "Only .MD and .WAC files can be saved"}, 400)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if length < 0 or length > MAX_SAVE_BYTES:
+                self._send_json({"error": "Invalid Content-Length"}, 400)
+                return
             payload = self.rfile.read(length)
             try:
                 folder.mkdir(parents=True, exist_ok=True)

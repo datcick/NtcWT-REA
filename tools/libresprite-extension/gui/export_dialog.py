@@ -230,18 +230,25 @@ class NtcExportApp:
             "--gauge", str(self.gauge_var.get()),
             "--needles", str(self.needles_var.get()),
             "--feeders", str(self.feeders_var.get()),
+            "--pattern-name", pat_name,
             "--sidecar", str(sidecar_json),
             "--allow-quantize"
         ]
 
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            # Feeder KNIT/TUCK masks come from an existing sidecar when one is present; say so.
+            sidecar_note = (
+                f"KNIT/TUCK masks loaded from existing {sidecar_json.name}\n"
+                if "Loaded settings from sidecar" in res.stdout else ""
+            )
             messagebox.showinfo(
                 "Export Success! 100% Byte-for-Byte Validated",
                 f"Successfully compiled PaiLung NTC file!\n\n"
                 f"File: {out_md.name}\n"
                 f"Location: {out_dir}\n"
-                f"Size: {out_md.stat().st_size:,} bytes\n\n"
+                f"Size: {out_md.stat().st_size:,} bytes\n"
+                f"{sidecar_note}\n"
                 f"The pattern is ready for USB transfer to the PaiLung knitting machine."
             )
             self.root.destroy()

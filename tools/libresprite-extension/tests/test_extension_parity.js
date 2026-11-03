@@ -223,9 +223,13 @@ runTest('Sidecar metadata serialization and deserialization', () => {
 });
 
 // 7. Byte-for-Byte Real Sample Verification
+// Same lookup order as legacy_directory() in tools/md-exporter/export_md.py
+const projectDir = path.resolve(__dirname, '..', '..', '..');
 const candidatePaths = [
-  'G:\\Other computers\\My Computer (1)\\WORK\\Aran\\Drawing(PaiLung NtcWT)-20230522T120617Z-001\\Drawing(PaiLung NtcWT)\\PaiLung NtcWT',
-  process.env.NTC_LEGACY_DIR
+  process.env.NTC_LEGACY_DIR,
+  path.join(projectDir, '.local', 'legacy', 'PaiLung NtcWT'),
+  path.join(projectDir, 'PaiLung NtcWT'),
+  path.join(projectDir, '..', 'PaiLung NtcWT')
 ].filter(Boolean);
 
 let legacyDir = candidatePaths.find(p => fs.existsSync(p));
@@ -255,6 +259,22 @@ if (legacyDir) {
       console.log(`  - ${sub} not found at path, skipping.`);
     }
   });
+
+  // Mode 2 rows alternate knit and tuck passes; loading must keep all of them so the file compiles back unchanged.
+  const h13 = path.join(legacyDir, 'USER/H-13A.MD');
+  if (fs.existsSync(h13)) {
+    runTest('Mode 2 USER/H-13A.MD: load design and compile back byte-for-byte (core and webapp codecs)', () => {
+      const original = fs.readFileSync(h13);
+      const WebCodec = require('../../../webapp/md_codec.js');
+      [NtcCore, WebCodec].forEach((codec) => {
+        const raster = codec.decodeFile(new Uint8Array(original));
+        const design = codec.loadLogicalDesign(raster);
+        assert.strictEqual(design.height, raster.height, 'every storage row is kept');
+        const compiled = codec.compilePattern(design.width, design.height, design.cells, raster.settings, { skipValidation: true });
+        assert.strictEqual(Buffer.from(compiled.fileBytes).toString('hex'), original.toString('hex'));
+      });
+    });
+  }
 } else {
   console.log('\n(Legacy directory not found; skipping corpus byte-for-byte test)');
 }

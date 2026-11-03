@@ -51,3 +51,8 @@ Desktop.ini
 *.pem
 *.key
 credentials.json
+
+# Windows app build output
+/windows-app/**/bin/
+/windows-app/**/obj/
+/windows-app/dist/
