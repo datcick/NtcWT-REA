@@ -7,6 +7,7 @@
 - [MD/WAC layout](pattern-layout-notes.md)
 - [แผนผังค่าตั้งค่า](machine-settings-map.md)
 - [ผลจากผู้ใช้](trial-01-acceptance.md)
+- [โปรแกรมอ้างอิง RAMBO 3.20c (พรีวิว .MD, การอ่าน header)](ref-rambo.md)
 - [ขอบเขตไฟล์ที่นำขึ้น repository](UPLOAD-POLICY.md)
 
 หลักฐาน REA ดิบ (`*.json`, pseudocode `*.c`, `manual-text.txt`, `user-evidence/`) และบันทึกการติดตั้ง REA/Ghidra (`REA-SETUP.local.md`) อยู่ในโฟลเดอร์นี้บนเครื่องเดิมเท่านั้น git ไม่เก็บ
