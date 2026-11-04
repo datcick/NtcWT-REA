@@ -1,10 +1,10 @@
 # ส่งต่องาน: NtcWT Pattern Studio (Windows native)
 
 เอกสารนี้สำหรับผู้พัฒนา (คนหรือ AI) ที่จะรับงานต่อ อ่านไฟล์นี้ก่อนแก้โค้ด
-สถานะ ณ 2026-11-04: งานทั้งหมดอยู่บน branch **`windows-app`** (ยังไม่ merge เข้า `main`; remote คือ `origin` = github.com/datcick/NtcWT — ตรวจ `git status` ว่า branch ตรงกับ `origin/windows-app` หรือยัง)
+สถานะ ณ 2026-11-04: merge `windows-app` เข้า **`main`** แล้ว (fast-forward, ผู้ใช้อนุมัติ) — ทั้งสอง branch มีแต่ตัว Windows native; remote คือ `origin` = github.com/datcick/NtcWT — ตรวจ `git status` ว่า branch ตรงกับ origin หรือยัง
 
-> ⚠️ **ทำงานบน branch `windows-app` เท่านั้น** — `main` ยังเป็นโครงสร้างเก่า (`0.1`: webapp + Python/JS) ที่ถูกลบไปแล้ว
-> ถ้า `git branch --show-current` ไม่ใช่ `windows-app` ให้ `git switch windows-app` ก่อน อย่า merge เข้า `main` จนกว่าผู้ใช้จะอนุมัติ
+> โครงสร้างเก่า (webapp + LibreSprite + Python/JS) ถูกลบแล้ว ดูย้อนหลังได้ที่ commit `4bab2b3` (`0.1`) ในประวัติ git
+> `main` คือ branch หลัก; `windows-app` ยังอยู่บน remote (ชี้ที่ commit เดียวกันตอน merge) — แตก branch ใหม่จาก `main` สำหรับงานใหม่ และ commit/push เฉพาะเมื่อผู้ใช้สั่ง
 
 ---
 
@@ -253,7 +253,6 @@ TODO.md                งานที่เหลือ
 
 ดู [TODO.md](../TODO.md) — ลำดับที่แนะนำ:
 1. ทดสอบไฟล์กับเครื่องทอจริง (ทั้งลายใหม่และไฟล์ที่เปิดมาแก้) — ถ้าเครื่องปฏิเสธไฟล์ ให้เทียบ header กับไฟล์ต้นฉบับที่ใกล้เคียงที่สุดก่อนแก้ codec
-2. UX ข้อ 1–5 ใน TODO (จานสีตาม Mode, แก้ชื่อในเครื่องตอนบันทึก, ลากไฟล์มาวาง/ไฟล์ล่าสุด, autosave, ไม้บรรทัด)
-3. merge `windows-app` เข้า `main` เมื่อผู้ใช้อนุมัติ (ผู้ใช้ยังไม่ให้ merge ณ วันที่เขียน)
+2. เรื่องเล็กที่ยังค้าง (ไม้บรรทัดหลังรอยต่อ, % ซูม, autosave ร่วมกันเมื่อเปิด 2 หน้าต่าง) — UX ข้อ 1–10 และการ merge เข้า `main` เสร็จแล้ว
 
 กติกาเวลาแก้ codec: เพิ่มเทสต์ก่อน → รัน `tests/NtcWT.Tests` ต้องผ่านครบทั้ง 10 ไฟล์ตัวอย่าง → ถ้าต้องเปลี่ยนการเขียน header ต้องมีหลักฐานจากไฟล์ต้นฉบับหรือเอกสารใน `docs/` ไม่เดา

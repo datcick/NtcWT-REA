@@ -40,5 +40,5 @@
 
 - [x] commit การแก้บั๊ก 1–9 และการจัดโครงสร้างใหม่ (branch `windows-app`)
 - [x] ปรับปรุง UX/UI รายการ 1–10 ครบถ้วน
-- [ ] รวม branch `windows-app` เข้า `main` — รอผู้ใช้อนุมัติ
+- [x] รวม branch `windows-app` เข้า `main` (fast-forward, 2026-11-04) — `main` เหลือแต่ตัว Windows native
 - [ ] ลบโฟลเดอร์ว่าง `NtcWT\` ที่เหลือจากการย้าย repo (ถูกโปรแกรมอื่นเปิดค้างไว้ตอนย้าย, git ไม่สนใจ)
