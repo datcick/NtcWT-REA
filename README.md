@@ -68,7 +68,7 @@ Mode 2 ถือว่า 1 แถวที่วาด = 1 แถวของ�
 ต้องมี [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
 
 ```powershell
-dotnet run --project tests/NtcWT.Tests          # ชุดทดสอบ (ใช้ไฟล์ตัวอย่างใน ..\PaiLung NtcWT หรือ NTC_LEGACY_DIR)
+dotnet run --project tests/NtcWT.Tests          # ชุดทดสอบ (ใช้ไฟล์ตัวอย่างใน PaiLung NtcWT\ ที่ git ignore ไว้ หรือ NTC_LEGACY_DIR)
 dotnet run --project src/NtcWT.App              # เปิดโปรแกรมแบบ debug
 dotnet publish src/NtcWT.App -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `

@@ -32,7 +32,7 @@ dotnet publish src/NtcWT.App -c Release -r win-x64 --self-contained true `
 ```
 
 **ไฟล์ตัวอย่างต้นฉบับ** (ไม่อยู่ใน repo ด้วยเหตุผลลิขสิทธิ์ — ดู [UPLOAD-POLICY.md](UPLOAD-POLICY.md)):
-อยู่ที่ `..\PaiLung NtcWT\` (โฟลเดอร์ข้างๆ repo) มี `USER\*.MD` 8 ไฟล์ และ `WAC\A.MD`, `WAC\Test00.md`
+อยู่ที่ `PaiLung NtcWT\` ในโฟลเดอร์หลักของ repo (git ignore ไว้ ไม่ถูก commit) มี `USER\*.MD` 8 ไฟล์ และ `WAC\A.MD`, `WAC\Test00.md`
 ชุดทดสอบหาโฟลเดอร์นี้เอง หรือตั้ง `NTC_LEGACY_DIR` ถ้าไม่เจอ เทสต์ส่วนไฟล์จริงจะถูก skip (ดูตัวเลข skipped)
 **ห้ามแก้หรือเขียนทับไฟล์ในโฟลเดอร์นี้** — ถ้าจะทดสอบการบันทึก ให้ copy ไปที่อื่นก่อน
 
@@ -175,6 +175,8 @@ TODO.md                งานที่เหลือ
 9. **บั๊กเล็ก**: ตัวจับเวลาเลื่อนจอทำงานตลอด (ตอนนี้ start/stop เฉพาะตอนวาด), หัวตาราง Feeder ของ c_table ว่างแสดง "C0" (ตอนนี้ `b0…` สีเทา), ลายตัวอย่าง Mode 1 ได้ feeder ค้างจากไฟล์ก่อน (ตอนนี้รีเซ็ตเป็น 3 + mask มาตรฐาน + c_table ค่าเริ่มต้น), ข้อความ Undo/Redo เมื่อไม่มีอะไรให้ทำ, ลายใหม่จากไฟล์ที่ c_table เป็น 0 ได้ c_table ค่าเริ่มต้น (`CloneForNewDesign`)
 
 **การจัดโครงสร้าง**: ลบ `webapp/`, `tools/` (LibreSprite/Aseprite extension, Python exporter, LibreSprite native fork), `desktop_server.py`, launcher `.bat`; ย้าย `windows-app/*` ขึ้น root และ `reverse-engineering/` → `docs/`
+
+**ย้าย repo ขึ้นหนึ่งระดับ** (หลัง `f572c3e`): repo root คือโฟลเดอร์ `Drawing(PaiLung NtcWT)` ทั้งโฟลเดอร์ (เดิมเป็นโฟลเดอร์ย่อย `NtcWT`) ไฟล์ vendor (`PaiLung NtcWT/`, `Instructions.pdf`), ผลทดสอบเก่า (`output/`), หลักฐาน REA ดิบใน `docs/` และ `.local/` อยู่ในโฟลเดอร์เดียวกันแต่ git ignore ไว้ — ดู [UPLOAD-POLICY.md](UPLOAD-POLICY.md)
 
 ---
 

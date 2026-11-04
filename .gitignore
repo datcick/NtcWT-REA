@@ -27,6 +27,8 @@
 /docs/user-evidence/
 /docs/REA.ps1
 /docs/payload-seeds.tsv
+# Local REA/Ghidra install notes (machine paths)
+/docs/*.local.md
 
 # Editor / OS caches
 .vs/

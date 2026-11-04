@@ -9,6 +9,8 @@
 - [ผลจากผู้ใช้](trial-01-acceptance.md)
 - [ขอบเขตไฟล์ที่นำขึ้น repository](UPLOAD-POLICY.md)
 
+หลักฐาน REA ดิบ (`*.json`, pseudocode `*.c`, `manual-text.txt`, `user-evidence/`) และบันทึกการติดตั้ง REA/Ghidra (`REA-SETUP.local.md`) อยู่ในโฟลเดอร์นี้บนเครื่องเดิมเท่านั้น git ไม่เก็บ
+
 เอกสารบางส่วนอ้างถึงเครื่องมือรุ่นเก่า (`tools/md-exporter`, webapp) ซึ่งถูกนำออกแล้ว ตัวเข้ารหัสปัจจุบันอยู่ที่ `src/NtcWT.Core` ส่วนโค้ดเก่าดูได้ใน git ที่ commit `9edd792`
 
 เอกสารกล่าวถึงคู่มือ ตัวอย่างลาย raw REA Evidence และ pseudocode ที่เก็บ local เพื่ออ้างอิง ไม่ได้แนบข้อมูลเหล่านั้นใน repository ไฟล์ภาพผลทดสอบและ paths ใน workspace ของผู้ใช้ไม่ถูกนำขึ้น repo

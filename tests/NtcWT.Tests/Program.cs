@@ -133,7 +133,7 @@ Test("Mode 1 warns when TUCK / control / reserve codes would become MISS", () =>
 string? legacy = new[]
 {
     Environment.GetEnvironmentVariable("NTC_LEGACY_DIR"),
-    // tests/NtcWT.Tests/bin/Debug/net8.0 -> repo root is five levels up; the sample folder sits inside or next to it.
+    // tests/NtcWT.Tests/bin/Debug/net8.0 -> repo root is five levels up; the (git-ignored) sample folder sits inside it.
     Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "PaiLung NtcWT"),
     Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "PaiLung NtcWT"),
 }.Where(p => p != null).Select(p => Path.GetFullPath(p!)).FirstOrDefault(Directory.Exists);
