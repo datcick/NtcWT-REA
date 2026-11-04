@@ -39,7 +39,10 @@ public sealed class AppSettings
         {
             Directory.CreateDirectory(SettingsDir);
             string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(SettingsFile, json);
+            // Temp file + move, like the autosave: a crash mid-write must not leave a cut-off settings file.
+            string tmp = SettingsFile + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, SettingsFile, overwrite: true);
         }
         catch { }
     }

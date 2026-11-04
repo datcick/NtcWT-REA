@@ -167,7 +167,9 @@ Test("StampToday writes the NtcMach date form 1yyMMd + C0 08", () =>
     var s = new MdSettings { RawDate8 = [0x31, 0x30, 0x33, 0x31, 0x32, 0x30, 0xc0, 0x08], LogicalWidth = 10, LogicalHeight = 2 };
     s.StampToday();
     var h = MdCodec.BuildHeader(s);
-    string expect = "1" + DateTime.Today.ToString("yyMM") + DateTime.Today.ToString("dd")[0];
+    // Gregorian digits whatever the PC's culture: on th-TH "yy" would give the Buddhist year (2569 → "69").
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    string expect = "1" + DateTime.Today.ToString("yyMM", inv) + DateTime.Today.ToString("dd", inv)[0];
     Check(System.Text.Encoding.ASCII.GetString(h, 0x16, 6) == expect && h[0x1c] == 0xc0 && h[0x1d] == 0x08,
         System.Text.Encoding.ASCII.GetString(h, 0x16, 6));
 });
@@ -183,6 +185,107 @@ Test("Mode 1 warns when TUCK / control / reserve codes would become MISS", () =>
     Check(ImageCodecs.FromBgra(1, 1, [139, 116, 100, 255], Validator.UsableCodes(s)).Cells[0] != 8, "TUCK-grey pixel maps to a usable code");
 });
 
+Test("Mode1FeederMap gives exactly the cells Compile writes for every feeder", () =>
+{
+    var s = new MdSettings { Mode = 1, FeederCount = 3 };
+    s.KnitMasks[0] = 0b001; s.KnitMasks[1] = 0b010; s.KnitMasks[2] = 0b100;
+    s.TuckMasks[0] = 0b010; s.TuckMasks[1] = 0b100; s.TuckMasks[2] = 0b001;
+    var rnd = new Random(1);
+    var d = new Design(37, 5, Enumerable.Range(0, 37 * 5).Select(_ => (byte)rnd.Next(16)).ToArray());
+    var c = MdCodec.Compile(d, s);
+    for (int f = 0; f < 3; f++)
+    {
+        var map = MdCodec.Mode1FeederMap(s, f);
+        for (int y = 0; y < d.Height; y++)
+            for (int x = 0; x < d.Width; x++)
+                Check(c.Cells[(y * 3 + f) * c.Width + d.Width - 1 - x] == map[d.Cells[y * d.Width + x]],
+                    $"feeder {f}, row {y}, x {x}");
+    }
+});
+
+Test("LongestFloat wraps around the circular row", () =>
+{
+    Check(Validator.LongestFloat([9, 9, 1, 9, 9, 9]) == (5, 3), $"{Validator.LongestFloat([9, 9, 1, 9, 9, 9])}");
+    Check(Validator.LongestFloat([9, 9, 9]) == (3, 0), "all MISS floats the full row");
+    Check(Validator.LongestFloat([1, 2, 8]).Length == 0, "no MISS, no float");
+});
+
+Test("Mode 1 long floats come from each feeder's pass, even with no MISS drawn", () =>
+{
+    var s = new MdSettings { Mode = 1, FeederCount = 3 };
+    s.KnitMasks[0] = 0b001; s.KnitMasks[1] = 0b010; s.KnitMasks[2] = 0b100;
+    // One row: 20 × C1 then 20 × C2. F1 floats over the C2 half, F2 over the C1 half, F3 (C3) around the whole row.
+    var d = new Design(40, 1, [.. Enumerable.Repeat((byte)1, 20), .. Enumerable.Repeat((byte)2, 20)]);
+    var floats = Validator.Validate(d, s).Warnings.Where(w => w.Code == "WARN_LONG_FLOAT").ToList();
+    Check(floats.Count == 3, $"expected 3 float warnings, got {floats.Count}");
+    Check(floats[0].Message.Contains("F1") && floats[0].X == 20, $"F1: {floats[0].Message} at {floats[0].X}");
+    Check(floats[1].Message.Contains("F2") && floats[1].X == 0, $"F2: {floats[1].Message} at {floats[1].X}");
+    Check(floats[2].Message.Contains("F3") && floats[2].Message.Contains("ทั้งแถว"), floats[2].Message);
+});
+
+Test("Mode 2 long floats wrap across the row end and are all listed up to the cap", () =>
+{
+    var s = new MdSettings { Mode = 2, FeederCount = 2 };
+    // 10 MISS + 10 C1 + 10 MISS: only 10 in a straight line, but 20 once the row closes into a circle.
+    var d = new Design(30, 1, [.. Enumerable.Repeat((byte)9, 10), .. Enumerable.Repeat((byte)1, 10), .. Enumerable.Repeat((byte)9, 10)]);
+    var w = Validator.Validate(d, s).Warnings.Single(x => x.Code == "WARN_LONG_FLOAT");
+    Check(w.X == 20 && w.Message.Contains("20 เข็ม"), $"{w.Message} at {w.X}");
+
+    var empty = Validator.Validate(Design.Blank(20, 30), s).Warnings.Where(x => x.Code == "WARN_LONG_FLOAT").ToList();
+    Check(empty.Count == Validator.MaxFloatWarnings + 1, $"expected {Validator.MaxFloatWarnings} rows + 1 summary, got {empty.Count}");
+    Check(empty[^1].Message.Contains("อีก 10"), empty[^1].Message);
+});
+
+Test("A feeder with no KNIT/TUCK gets the dead-feeder warning, not a float on every row", () =>
+{
+    var s = new MdSettings { Mode = 1, FeederCount = 2 };
+    s.KnitMasks[0] = 0b001; // F2 does nothing
+    var r = Validator.Validate(new Design(20, 3, Enumerable.Repeat((byte)1, 60).ToArray()), s);
+    Check(r.Warnings.Any(w => w.Code == "WARN_DEAD_FEEDER"), "dead feeder warning");
+    Check(!r.Warnings.Any(w => w.Code == "WARN_LONG_FLOAT"), "no float warnings for the dead feeder");
+});
+
+Test("Autosave: each running copy has its own backup; only copies no longer running leave orphans", () =>
+{
+    string dir = Path.Combine(Path.GetTempPath(), "ntcwt-autosave-test-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var running = new HashSet<int> { 1, 2 };
+        var a = new AutoSaveStore(dir, 1, running.Contains);
+        var b = new AutoSaveStore(dir, 2, running.Contains);
+        var doc = new PatternDocument { Design = new Design(3, 1, [1, 2, 3]), Settings = new MdSettings() };
+
+        Check(a.Save(doc, null) && b.Save(doc, @"C:\x\B.MD"), "save");
+        Check(a.FindOrphans().Count == 0 && b.FindOrphans().Count == 0, "a running copy's backup is not an orphan");
+
+        a.Clear();
+        Check(!File.Exists(a.OwnFile) && File.Exists(b.OwnFile), "clearing one copy leaves the other's backup");
+
+        running.Remove(2); // copy 2 crashed
+        var c = new AutoSaveStore(dir, 3, running.Contains);
+        running.Add(3);
+        var orphans = c.FindOrphans();
+        Check(orphans.Count == 1 && orphans[0].File == b.OwnFile && orphans[0].Snapshot.OriginalFilePath == @"C:\x\B.MD", "orphan found");
+        c.Adopt(orphans[0].File);
+        Check(File.Exists(c.OwnFile) && !File.Exists(b.OwnFile), "adopted backup now belongs to copy 3");
+        Check(new AutoSaveStore(dir, 4, running.Contains).FindOrphans().Count == 0, "copy 3 is running: its adopted backup is not offered");
+
+        // The older single shared autosave.json is recovered too; damaged backups are removed.
+        File.Copy(c.OwnFile, Path.Combine(dir, "autosave.json"));
+        File.WriteAllText(Path.Combine(dir, "autosave-99.json"), "{ not json");
+        var d = new AutoSaveStore(dir, 5, running.Contains);
+        var found = d.FindOrphans();
+        Check(found.Count == 1 && found[0].File.EndsWith("autosave.json"), $"orphans: {string.Join(", ", found.Select(o => Path.GetFileName(o.File)))}");
+        Check(!File.Exists(Path.Combine(dir, "autosave-99.json")), "damaged backup removed");
+        d.Discard(found[0].File);
+        Check(!File.Exists(found[0].File), "discarded");
+    }
+    finally
+    {
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+    }
+});
+
 // ---- real sample files from the original PaiLung NtcWT installation -----------------------------
 string? legacy = new[]
 {
@@ -192,10 +295,20 @@ string? legacy = new[]
     Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "PaiLung NtcWT"),
 }.Where(p => p != null).Select(p => Path.GetFullPath(p!)).FirstOrDefault(Directory.Exists);
 
+// NTC_REQUIRE_SAMPLES=1 turns missing samples into failures, so a run that never checked the real files byte for
+// byte can't pass (do this before trusting any codec change).
+bool requireSamples = Environment.GetEnvironmentVariable("NTC_REQUIRE_SAMPLES") == "1";
+
+void Missing(string what)
+{
+    if (requireSamples) { failed++; Console.WriteLine($"  ✗ {what} (NTC_REQUIRE_SAMPLES=1)"); }
+    else { skipped++; Console.WriteLine($"  - {what}, skipped"); }
+}
+
 if (legacy == null)
 {
     Console.WriteLine("\n(Sample folder 'PaiLung NtcWT' not found; set NTC_LEGACY_DIR to run byte-for-byte tests)");
-    skipped++;
+    Missing("sample folder missing");
 }
 else
 {
@@ -209,7 +322,7 @@ else
     foreach (var (file, w, h) in samples)
     {
         string path = Path.Combine(legacy, file);
-        if (!File.Exists(path)) { skipped++; Console.WriteLine($"  - {file} missing, skipped"); continue; }
+        if (!File.Exists(path)) { Missing($"{file} missing"); continue; }
         Test($"{file}: decode {w}x{h}, re-encode and rebuild header byte-for-byte", () =>
         {
             byte[] original = File.ReadAllBytes(path);
@@ -224,7 +337,7 @@ else
     foreach (var file in new[] { "USER/0.MD", "USER/H-13A.MD" })
     {
         string path = Path.Combine(legacy, file);
-        if (!File.Exists(path)) { skipped++; continue; }
+        if (!File.Exists(path)) { Missing($"{file} missing (widen test)"); continue; }
         Test($"{file}: widen by 10 and compile — FFE6 width follows the new width", () =>
         {
             var doc = PatternFile.Open(File.ReadAllBytes(path));
@@ -241,7 +354,7 @@ else
     foreach (var file in samples.Select(x => x.File))
     {
         string path = Path.Combine(legacy, file);
-        if (!File.Exists(path)) { skipped++; continue; }
+        if (!File.Exists(path)) { Missing($"{file} missing (open/save test)"); continue; }
         Test($"{file}: open in editor and save again gives the identical file", () =>
         {
             byte[] original = File.ReadAllBytes(path);

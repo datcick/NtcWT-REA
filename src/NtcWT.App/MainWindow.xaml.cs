@@ -141,21 +141,26 @@ public partial class MainWindow : Window
         {
             OpenPath(args[1]);
         }
-        else if (AutoSaveManager.LoadBackup() is { } backup)
+        else if (AutoSaveStore.Default.FindOrphans() is { Count: > 0 } orphans)
         {
+            // Backups of copies that are still running are not orphans, so a second window never takes the first one's work.
+            var (backup, backupFile) = orphans[0];
             string orig = backup.OriginalFilePath != null ? Path.GetFileName(backup.OriginalFilePath) : backup.Settings.PatternName;
             var r = MessageBox.Show(this,
                 $"พบงานที่บันทึกสำรองอัตโนมัติค้างอยู่จากการใช้งานก่อนหน้า:\n\n" +
                 $"• ลาย: {orig} ({backup.Width} × {backup.Height} เข็ม)\n" +
                 $"• บันทึกเมื่อ: {backup.SavedAt:yyyy-MM-dd HH:mm:ss}\n\n" +
-                $"ต้องการกู้งานที่สำรองไว้คืนหรือไม่?",
+                $"ต้องการกู้งานที่สำรองไว้คืนหรือไม่?" +
+                (orphans.Count > 1 ? $"\n\n(มีงานสำรองอีก {orphans.Count - 1} รายการ จะถามอีกครั้งเมื่อเปิดโปรแกรมครั้งถัดไป)" : ""),
                 "กู้งานสำรองอัตโนมัติ (Autosave Recovery)",
                 MessageBoxButton.YesNo, MessageBoxImage.Question);
 
             if (r == MessageBoxResult.Yes)
             {
                 // Opens as an untitled, unsaved pattern: saving asks where to write it instead of silently
-                // replacing the original file. The backup stays until the work is saved or the app closes.
+                // replacing the original file. The backup becomes this window's and stays until the work is saved
+                // or the window closes.
+                AutoSaveStore.Default.Adopt(backupFile);
                 editor.ReplaceDocument(backup.ToDocument(), null);
                 editor.HeaderNameExplicit = backup.OriginalFilePath != null;
                 editor.Dirty = true;
@@ -165,13 +170,12 @@ public partial class MainWindow : Window
             }
             else
             {
-                AutoSaveManager.ClearBackup();
+                AutoSaveStore.Default.Discard(backupFile);
                 LoadInitialSample();
             }
         }
         else
         {
-            AutoSaveManager.ClearBackup(); // drops unreadable or legacy backups
             LoadInitialSample();
         }
 
@@ -192,8 +196,17 @@ public partial class MainWindow : Window
     {
         if (editor.Dirty && editor.Width > 0 && editor.Height > 0)
         {
-            AutoSaveManager.SaveBackup(editor.Doc, editor.FilePath);
+            AutoSaveStore.Default.Save(editor.Doc, editor.FilePath);
         }
+    }
+
+    /// <summary>Writes the crash backup right away (after an unexpected error); true if unsaved work was backed up.</summary>
+    public bool EmergencyBackup()
+    {
+        if (!editor.Dirty || editor.Width <= 0 || editor.Height <= 0) return false;
+        // The error may have left the document half-changed; whatever can be written beats losing the work.
+        try { return AutoSaveStore.Default.Save(editor.Doc, editor.FilePath); }
+        catch (Exception) { return false; }
     }
 
     // ---- building the panels -----------------------------------------------------------
@@ -722,7 +735,7 @@ public partial class MainWindow : Window
                 editor.Dirty = false;
                 compiled = result;
                 AppSettings.Current.AddRecentFile(path);
-                AutoSaveManager.ClearBackup();
+                AutoSaveStore.Default.Clear();
                 Refresh();
             }
             Say($"{(asCopy ? "บันทึกสำเนา" : "บันทึก")} {Path.GetFileName(path)} แล้ว ({result.FileBytes.Length:N0} bytes, " +
@@ -884,7 +897,7 @@ public partial class MainWindow : Window
             return;
         }
         autoSaveTimer.Stop();
-        AutoSaveManager.ClearBackup();
+        AutoSaveStore.Default.Clear();
     }
 
     void OnExit(object sender, RoutedEventArgs e) => Close();

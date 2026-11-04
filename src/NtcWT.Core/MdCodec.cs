@@ -539,6 +539,32 @@ public static class MdCodec
     }
 
     /// <summary>
+    /// Mode 1: the machine code each drawn code (0..255) becomes on feeder <paramref name="feeder"/>'s pass —
+    /// the same rule as <see cref="Compile"/> (kept if the feeder knits its c_table bit, TUCK if it tucks it,
+    /// otherwise MISS). Lets checks look at what a feeder really does without compiling the whole file.
+    /// </summary>
+    public static byte[] Mode1FeederMap(MdSettings settings, int feeder)
+    {
+        var cCodes = CTableCodes(settings);
+        uint km = feeder < settings.KnitMasks.Length ? settings.KnitMasks[feeder] : 0;
+        uint tm = feeder < settings.TuckMasks.Length ? settings.TuckMasks[feeder] : 0;
+        var map = new byte[256];
+        for (int v = 0; v < 256; v++)
+        {
+            byte code = (byte)v;
+            int bitIdx = Array.IndexOf(cCodes, code);
+            uint bit = bitIdx >= 0 ? 1u << bitIdx : 0;
+            if ((km & bit) == 0)
+            {
+                if ((tm & bit) == 0) code = Palette.Miss;
+                else if (code < 8 || code > 14) code = Palette.Tuck;
+            }
+            map[v] = code;
+        }
+        return map;
+    }
+
+    /// <summary>
     /// Compiles a drawn design into a full .MD file.
     /// Mode 1 expands each row once per feeder using the KNIT/TUCK masks; in Modes 2 and 3 each drawn row is
     /// already one machine row (H-13A.MD stores alternating knit and tuck rows).
