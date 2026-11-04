@@ -1,76 +1,82 @@
-# NtcWT
+# NtcWT Pattern Studio สำหรับ Windows
 
-เครื่องมืออ่าน/เขียน/คอมไพล์ไฟล์ลาย NTC `.MD` และเอกสาร reverse engineering เพื่อพัฒนาเว็บแอปออกแบบลายและส่งออกไฟล์ไปใช้ผ่าน USB
+โปรแกรม Windows แบบ native (C# / WPF, .NET 8) สำหรับออกแบบลายและบันทึกไฟล์ `.MD` / `.WAC` ให้เครื่องทอ PaiLung NTC
+เปิดได้ด้วยไฟล์ `NtcWT.exe` ไฟล์เดียว ไม่ต้องลง Python, Node.js หรือ .NET เพิ่ม
 
-## สถานะปัจจุบัน (อัปเดตล่าสุด)
+## ใช้งาน
 
-1. **ถอดรหัสโครงสร้างไฟล์และอัลกอริทึมครบถ้วน 100%**:
-   - พิสูจน์โครงสร้าง Header 1,024 ไบต์, อัลกอริทึมบีบอัด `1B`/`1C`/`1D`/`1E`/`1F`, ตารางแปลงสี `COLOR_TABLE`/`RECOLOR_TABLE` (`Wt_dvc.dat`), ตารางควบคุม `0x200..0x2B3`, และการคอมไพล์ Mode 1 / Mode 2 / Mode 3 ด้วย REA/Ghidra
-   - ทดสอบ re-encode ไฟล์ตัวอย่าง `.MD` มาตรฐาน (`@SUBPTKF`) ทั้ง 10 ไฟล์ใน `USER/` และ `WAC/` ได้ตรงกับต้นฉบับ **100% byte-for-byte** (ทั้ง Header และ Payload) ทั้งบน Python และ JavaScript Engine
-   - Unit tests ผ่าน 11/11 รายการ (`test_codec.py`) และ 14/14 รายการ (`test_extension_parity.js`; 4 รายการ byte-for-byte ต้องมีโฟลเดอร์ไฟล์ตัวอย่าง `PaiLung NtcWT` หรือตั้ง `NTC_LEGACY_DIR`)
+ดับเบิลคลิก `dist\NtcWT.exe` หรือลากไฟล์ `.MD` มาวางบน `NtcWT.exe` เพื่อเปิดไฟล์นั้นทันที
 
-2. **ปรับปรุง UI ใหม่ให้ตรงตามโปรแกรมเดิม PaiLung NTC (`NtcMach.exe`)**:
-   - **คืนพื้นที่ทำงานเต็มหน้าจอ (>90%)**: ยกเลิกการแบ่งหน้าจอครึ่งต่อครึ่ง (Split Screen) ให้กระดานวาดขยายเต็มจอ
-   - **พรีวิวต่อลาย Seamless 3×3 / 5×5 แบบ Floating PIP**: ย้ายไปเป็นหน้าต่างลอยขนาดกะทัดรัดที่มุมขวาล่าง สามารถคลิกลากย้ายตำแหน่ง หรือกดปุ่ม `🧩 พรีวิว 3×3` เพื่อซ่อน/แสดงได้ตลอดเวลา
-   - **หน้าจอ Fixed 100vh ไม่ต้อง Scroll**: เครื่องมือทั้งหมดจัดอยู่ในแถบด้านซ้าย 2 คอลัมน์ เข้าถึงได้ทันทีโดยไม่ต้องเลื่อนหน้าจอ
-   - **แถบสี Knit & Tuck ตามต้นฉบับ**: แถบสี Knit 0..8 และ Tuck G..O อยู่ด้านบนขวา พร้อมกล่องแสดงสีคู่ Dual Color Swatch (สีวาด และสีลอยเข็ม MISS)
-   - **เส้นตารางเข็มสมจริง (Authentic NTC Grid)**: เส้นตารางย่อยรอบแต่ละเข็มเป็นสีเขียว และเส้นตารางหลักทุก 10 เข็มเป็นสีเหลือง/ส้ม ตรงตามภาพหน้าจอจริงของเครื่องเดิม
-   - **หน้าต่างลอยสไตล์ "MacChild window"**:
-     - หน้าต่างตั้งค่าพารามิเตอร์เครื่องทอ (`Mode 1/2`, `Gauge`, `Needles`, `Feeder Count`, `File Name`)
-     - หน้าต่างตาราง **Feeder KNIT / TUCK Matrix** (12 Feeders × 7 Colors)
-     - หน้าต่างจัดการแฟลชไดรฟ์ **USB (DIRLOAD / DIRSAVE)** เชื่อมต่อไดรฟ์ของระบบโดยตรง
+| เมนู / ปุ่ม | ทำอะไร |
+|---|---|
+| ไฟล์ › เปิด (Ctrl+O) | เปิด `.MD`, `.WAC`, `.BMP`, `.PCX`, `.PNG`, `.JPG` (รูปภาพจะแปลงเป็นสี NTC ที่ใกล้ที่สุด) |
+| ไฟล์ › บันทึก (Ctrl+S) | ตรวจสอบก่อนส่งเครื่อง (Pre-flight) → เขียนลงไฟล์ชั่วคราวแล้วตรวจ → แทนไฟล์เดิม (ถ้าพลาด ไฟล์เดิมยังอยู่) |
+| USB (F5) | DIRLOAD / DIRSAVE: เลือกแฟลชไดรฟ์ เปิดไฟล์จาก USB หรือบันทึกสำเนาลง USB (ไฟล์งานในเครื่องยังเป็นไฟล์เดิม) |
+| ตั้งค่าเครื่อง (F2) | ชื่อลาย, Mode 1/2/3, Gauge, Needles, จำนวน Feeder, Knit Tran, SLV, ขนาดลาย |
+| Feeder (F3) | ตาราง KNIT / TUCK ของแต่ละ Feeder (คลิกสลับ K → T → ·) |
+| ตรวจสอบ (F4) | แสดงข้อผิดพลาด/คำเตือน และจำนวนจุดของแต่ละสี |
+| ส่งออกเป็น | `.WAC`, `.BMP` 24-bit / 8-bit, `.PNG`, `.PNG` ต่อลาย 3×3, `.PCX` |
 
-3. **ส่วนขยายสำหรับ LibreSprite & Aseprite (วาดด้วยเครื่องมือพิกเซลระดับมืออาชีพ)**:
-   - จานสีมาตรฐาน `PaiLung_NTC.gpl` 16 สีตรงตามเครื่องทอ (`Wt_dvc.dat`)
-   - เมนูสคริปต์ `File > Scripts > ntc_import` สำหรับเปิดไฟล์ `.MD` / `.WAC` เดิมเข้ามาแก้ไข
-   - เมนูสคริปต์ `File > Scripts > ntc_export` สำหรับตรวจสอบ Pre-Flight Safety Gate และคอมไพล์ลง USB
-   - ติดตั้งอัตโนมัติในคลิกเดียวผ่าน `tools/libresprite-extension/install_extension.bat`
+เครื่องมือวาด: ดินสอ, ยางลบ, เส้นตรง, สี่เหลี่ยม, วงรี, ข้าวหลามตัด, เทสี, Dither, เลือกบล็อก (คัดลอก/วาง/ลบ), ดูดสี, แทนที่สี, เลื่อนจอ
+— วาดทะลุขอบได้เพื่อทำลายต่อเนื่อง และมีหน้าต่างพรีวิวต่อลาย 3×3 / 5×5 หรือดูแถวเครื่องที่คอมไพล์แล้ว
 
-4. **รองรับการใช้งานทั้งแบบ Desktop App และ Web App**:
-   - ดับเบิลคลิก `Launch-NtcWT-Desktop.bat` เพื่อเปิดในโหมด Desktop ไร้กรอบผ่าน Microsoft Edge App Mode พร้อม Native File Bridge อ่าน/เขียนไฟล์ลง USB ได้ทันที
-   - หรือเปิด `webapp/index.html` บนเบราว์เซอร์ใดก็ได้โดยไม่ต้องติดตั้งโปรแกรมเพิ่ม
+### วาดรูปทรงแบบคลิก 2 ครั้ง
 
----
+เส้นตรง, สี่เหลี่ยม, วงรี, ข้าวหลามตัด และเลือกบล็อก ใช้วิธีเดียวกัน:
 
-## วิธีเปิดใช้งาน
+1. คลิกจุดแรก (กรอบสีเหลืองบอกตำแหน่งไว้)
+2. เลื่อนและซูมได้อิสระ — ล้อเมาส์, Space+ลาก, ปุ่มกลางเมาส์, ลูกศร หรือชี้เมาส์ค้างไว้ที่ขอบจอให้จอเลื่อนตาม รูปจะตามเมาส์ตลอด
+3. คลิกจุดที่สองเพื่อวาด — กด Shift ค้างให้เป็นจัตุรัส/วงกลม หรือเส้นแนวตรง/45° • Esc หรือคลิกขวาเพื่อยกเลิก
 
-### 0. โปรแกรม Windows (ใหม่ แนะนำ)
-ดับเบิลคลิก `windows-app\dist\NtcWT.exe` — โปรแกรม native ไฟล์เดียว ไม่ต้องลงอะไรเพิ่ม (รายละเอียด: [windows-app/README.md](windows-app/README.md))
+ยังกดค้างแล้วลากปล่อยแบบเดิมได้ และระหว่างลากดินสอ ถ้าชี้ไปที่ขอบจอ จอจะเลื่อนตามให้เอง
 
-### 1. เปิดใช้งานแบบ Desktop App (แนะนำสำหรับใช้งานกับ USB)
-ดับเบิลคลิกไฟล์:
-```cmd
-Launch-NtcWT-Desktop.bat
-```
+### ปุ่มลัด (กด F1 ในโปรแกรมเพื่อดูทั้งหมด)
 
-### 2. ติดตั้งและใช้งาน LibreSprite & Aseprite Extension
-ดับเบิลคลิกไฟล์:
-```cmd
-tools\libresprite-extension\install_extension.bat
-```
-จากนั้นเปิดโปรแกรม LibreSprite หรือ Aseprite จะพบจานสี `PaiLung NTC` และเมนูใน `File > Scripts` ทันที
+| ปุ่ม | ทำอะไร |
+|---|---|
+| B E L R ⇧R O ⇧O K G D M I A H | เครื่องมือ (ตัวอักษรแสดงอยู่บนปุ่มเครื่องมือ) |
+| 1–9 / Numpad | เลือกสีวาดรหัสนั้น • X สลับสีวาด/สีลบ (หรือคลิกช่องสีมุมขวาบน) |
+| [ ] | แปรงเล็กลง / ใหญ่ขึ้น |
+| ลูกศร, ⇧+ลูกศร | เลื่อนจอ 1 / 10 เข็ม |
+| ล้อเมาส์ • + − • 0 | ซูม • พอดีหน้าจอ |
+| Esc | ยกเลิกรูปที่กำลังวาด หรือยกเลิกการเลือก |
+| Ctrl+A / Ctrl+D | เลือกทั้งผืน / ยกเลิกการเลือก |
+| Ctrl+C / Ctrl+V / Delete | คัดลอก / วางที่ตำแหน่งเมาส์ / ลบบล็อก |
+| Ctrl+Z / Ctrl+Y | ย้อนกลับ / ทำซ้ำ |
+| F1–F5 | ปุ่มลัด / ตั้งค่าเครื่อง / Feeder / ตรวจสอบ / USB |
 
-### 3. เปิดใช้งานผ่านเว็บเบราว์เซอร์โดยตรง
-เปิดไฟล์ `webapp/index.html` บน Google Chrome หรือ Microsoft Edge ได้ทันที หรือรัน Local Server:
+### ไฟล์ที่เปิดแบบ “แถวเครื่อง”
+
+บางไฟล์แปลงกลับเป็นลายออกแบบได้ไม่ครบ เช่น ไฟล์ Mode 3 ที่มีเข็มเกินความกว้างที่ประกาศไว้ หรือไฟล์ Mode 1 ที่ไม่มีตาราง Feeder
+ไฟล์แบบนี้จะเปิดเป็น “แถวเครื่อง” (1 แถวที่เห็น = 1 แถวที่เครื่องถัก) และบันทึกแถวตามที่เห็นตรงๆ จึงไม่มีข้อมูลหาย
+
+## ความถูกต้องของไฟล์
+
+ตัวเข้ารหัส/ถอดรหัส (`src/NtcWT.Core`) สร้างจากผลวิเคราะห์ใน [docs/](docs/README.md) และตรวจกับไฟล์ต้นฉบับ 10 ไฟล์ใน `PaiLung NtcWT/USER` และ `WAC`:
+
+- ถอดรหัสแล้วเข้ารหัสใหม่ได้ตรงกับต้นฉบับทุกไบต์ ทั้ง Header และข้อมูลลาย
+- เปิดในโปรแกรมแล้วบันทึกกลับ ได้ไฟล์ตรงกับต้นฉบับทุกไบต์ ทั้ง 10 ไฟล์
+
+Mode 2 ถือว่า 1 แถวที่วาด = 1 แถวของเครื่อง เพราะไฟล์ `H-13A.MD` จริงเก็บแถว KNIT และ TUCK สลับกัน ไม่ได้ซ้ำแถวเดียวกันตามจำนวน Feeder
+
+โค้ดรุ่นเก่า (webapp, ส่วนขยาย LibreSprite/Aseprite, Python exporter) ถูกนำออกแล้ว ดูย้อนหลังได้ใน git ที่ commit `9edd792`
+
+## พัฒนา
+
+ต้องมี [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+
 ```powershell
-python -m http.server 8080 --directory webapp
+dotnet run --project tests/NtcWT.Tests          # ชุดทดสอบ (ใช้ไฟล์ตัวอย่างใน ..\PaiLung NtcWT หรือ NTC_LEGACY_DIR)
+dotnet run --project src/NtcWT.App              # เปิดโปรแกรมแบบ debug
+dotnet publish src/NtcWT.App -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true -o dist  # สร้าง dist\NtcWT.exe ไฟล์เดียว
 ```
 
-### 4. รันชุดทดสอบความถูกต้อง (Python และ Node.js)
-```powershell
-python -m unittest discover -s tools/md-exporter -v
-node tools/libresprite-extension/tests/test_extension_parity.js
-```
-
----
-
-## เอกสารอ้างอิง
-
-- [คู่มือส่วนขยาย LibreSprite & Aseprite Extension](tools/libresprite-extension/README.md)
-- [แผนการพัฒนา LibreSprite Extension (.MD/.WAC)](LIBRESPRITE-INTEGRATION-PLAN.md)
-- [เครื่องมือส่งออกและวิธีทดสอบ](tools/md-exporter/README.md)
-- [แผน reverse engineering](reverse-engineering/REVERSE-ENGINEERING-PLAN.md)
-- [โครงสร้าง MD/WAC ที่ตรวจพบ](reverse-engineering/pattern-layout-notes.md)
-- [แผนผังค่าตั้งค่าเครื่องและการแปลงลาย](reverse-engineering/machine-settings-map.md)
-- [ผลทดสอบเปิดลายจากผู้ใช้](reverse-engineering/trial-01-acceptance.md)
-- [ขอบเขตไฟล์ที่นำขึ้น repository](UPLOAD-POLICY.md)
+| โฟลเดอร์ | เนื้อหา |
+|---|---|
+| `src/NtcWT.Core` | ตัวเข้ารหัส `.MD`, คอมไพเลอร์ Mode 1/2/3, ตัวตรวจสอบ, BMP/PCX, จานสี 16 สี |
+| `src/NtcWT.App` | หน้าจอ WPF: กระดานวาด, หน้าต่างตั้งค่าเครื่อง, ตาราง Feeder, USB |
+| `tests/NtcWT.Tests` | ชุดทดสอบแบบไม่ต้องลงแพ็กเกจเพิ่ม (exit code 1 เมื่อไม่ผ่าน) |
+| `docs/` | เอกสาร reverse engineering: โครงสร้างไฟล์ .MD/.WAC, ค่าตั้งเครื่อง, ผลทดสอบ, ขอบเขตไฟล์ที่นำขึ้น repo |
+| `TODO.md` | งานที่เหลือ |

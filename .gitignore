@@ -21,21 +21,16 @@
 *.msi
 
 # Raw local REA evidence, decompiler output, and client diagnostics
-/reverse-engineering/*.json
-/reverse-engineering/*.c
-/reverse-engineering/manual-text.txt
-/reverse-engineering/user-evidence/
-/reverse-engineering/REA.ps1
-/reverse-engineering/payload-seeds.tsv
+/docs/*.json
+/docs/*.c
+/docs/manual-text.txt
+/docs/user-evidence/
+/docs/REA.ps1
+/docs/payload-seeds.tsv
 
-# Python / editor / OS caches
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-.coverage
-htmlcov/
+# Editor / OS caches
+.vs/
+*.user
 .idea/
 .vscode/
 Thumbs.db
@@ -52,7 +47,6 @@ Desktop.ini
 *.key
 credentials.json
 
-# Windows app build output
-/windows-app/**/bin/
-/windows-app/**/obj/
-/windows-app/dist/
+# .NET build output
+bin/
+obj/
