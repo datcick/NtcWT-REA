@@ -31,7 +31,7 @@ public sealed class PreflightWindow : Window
         Height = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Owner = main;
-        Style = (Style)Application.Current.FindResource("ClassicWindow");
+        Style = (Style)Application.Current.FindResource("AppWindow");
 
         // Status banner
         bool hasErrors = !result.IsValid;
@@ -42,23 +42,22 @@ public sealed class PreflightWindow : Window
                 ? $"⚠ พบคำเตือน {result.Warnings.Count} รายการ — ควรตรวจสอบก่อนส่งเครื่อง"
                 : "✔ ผ่านการตรวจสอบทั้งหมด — ข้อมูลลายและค่าเครื่องถูกต้อง พร้อมส่งเครื่องทอ";
 
-        Color bannerBg = hasErrors ? Color.FromRgb(0xFF, 0xE0, 0xE0) : hasWarnings ? Color.FromRgb(0xFF, 0xF3, 0xCD) : Color.FromRgb(0xE0, 0xF5, 0xE0);
-        Color bannerBorder = hasErrors ? Color.FromRgb(0xD0, 0x40, 0x40) : hasWarnings ? Color.FromRgb(0xEE, 0xA0, 0x00) : Color.FromRgb(0x40, 0xA0, 0x40);
-
+        var tone = hasErrors ? Theme.Danger : hasWarnings ? Theme.Warning : Theme.Success;
         var banner = new Border
         {
-            Background = new SolidColorBrush(bannerBg),
-            BorderBrush = new SolidColorBrush(bannerBorder),
+            Background = hasErrors ? Theme.DangerSoft : hasWarnings ? Theme.WarningSoft : Theme.SuccessSoft,
+            BorderBrush = tone,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(3),
-            Padding = new Thickness(10, 8, 10, 8),
-            Margin = new Thickness(8, 8, 8, 4),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 9, 12, 9),
+            Margin = new Thickness(10, 10, 10, 6),
             Child = new TextBlock
             {
                 Text = bannerText,
-                FontWeight = FontWeights.Bold,
-                FontSize = 12,
-                Foreground = hasErrors ? Brushes.DarkRed : hasWarnings ? new SolidColorBrush(Color.FromRgb(0x85, 0x50, 0x00)) : Brushes.DarkGreen,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = tone,
             },
         };
 
@@ -102,12 +101,12 @@ public sealed class PreflightWindow : Window
         foreach (var err in result.Errors)
         {
             string loc = err.X.HasValue && err.Y.HasValue ? $"X: {err.X}, Y: {err.Y}" : "ทั้งผืน";
-            issueList.Items.Add(new IssueRow("✗ ผิดพลาด", err.Message, loc, err, Brushes.DarkRed));
+            issueList.Items.Add(new IssueRow("✗ ผิดพลาด", err.Message, loc, err, Theme.Danger));
         }
         foreach (var warn in result.Warnings)
         {
             string loc = warn.X.HasValue && warn.Y.HasValue ? $"X: {warn.X}, Y: {warn.Y}" : "ทั้งผืน";
-            issueList.Items.Add(new IssueRow("⚠ คำเตือน", warn.Message, loc, warn, new SolidColorBrush(Color.FromRgb(0xA0, 0x60, 0x00))));
+            issueList.Items.Add(new IssueRow("⚠ คำเตือน", warn.Message, loc, warn, Theme.Warning));
         }
 
         issueList.MouseDoubleClick += (_, _) => JumpToSelected();
@@ -132,16 +131,16 @@ public sealed class PreflightWindow : Window
             var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
 
             string status = "ปกติ";
-            Brush statusBrush = Brushes.Black;
+            Brush statusBrush = Theme.Text;
             if (usage == 0)
             {
                 status = "ไม่ได้ใช้ในลายนี้";
-                statusBrush = Brushes.Gray;
+                statusBrush = Theme.TextMuted;
             }
             else if (!usableInMode.Contains((byte)c))
             {
                 status = "⚠ จะกลายเป็น MISS (ลอยเข็ม) ใน Mode 1";
-                statusBrush = Brushes.DarkRed;
+                statusBrush = Theme.Danger;
             }
 
             colorList.Items.Add(new ColorRow(

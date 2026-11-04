@@ -15,14 +15,14 @@ public sealed class RulerControl : FrameworkElement
     public RulerOrientation Orientation { get; }
     readonly PatternCanvas canvas;
 
-    static readonly Brush RulerBackground = new SolidColorBrush(Color.FromRgb(0xEB, 0xE8, 0xE0));
-    static readonly Pen BorderPen = new(new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80)), 1);
-    static readonly Pen MinorTickPen = new(new SolidColorBrush(Color.FromRgb(0x9A, 0x98, 0x90)), 1);
-    static readonly Pen MajorTickPen = new(new SolidColorBrush(Color.FromRgb(0x50, 0x50, 0x50)), 1);
-    static readonly Pen SeamTickPen = new(new SolidColorBrush(Color.FromRgb(0x0A, 0x24, 0x6A)), 1.5);
-    static readonly Pen MarkerPen = new(Brushes.Red, 1.5);
-    static readonly Brush TextBrush = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20));
-    static readonly Typeface Font = new("Tahoma");
+    static readonly Brush RulerBackground = Theme.Panel;
+    static readonly Pen BorderPen = new(Theme.Border, 1);
+    static readonly Pen MinorTickPen = new(Theme.BorderStrong, 1);
+    static readonly Pen MajorTickPen = new(Theme.TextMuted, 1);
+    static readonly Pen SeamTickPen = new(Theme.Accent, 1.5);
+    static readonly Pen MarkerPen = new(Theme.Danger, 1.5);
+    static readonly Brush TextBrush = Theme.TextSecondary;
+    static readonly Typeface Font = new(Theme.UiFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     public RulerControl(PatternCanvas canvas, RulerOrientation orientation)
     {
@@ -69,13 +69,13 @@ public sealed class RulerControl : FrameworkElement
                 if (isSeam)
                 {
                     dc.DrawLine(SeamTickPen, new Point(x, 0), new Point(x, h));
-                    var ft = new FormattedText($"{nx}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 9, Brushes.Navy, dpi);
+                    var ft = new FormattedText($"{nx}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 10, Theme.Accent, dpi);
                     dc.DrawText(ft, new Point(x + 2, 2));
                 }
                 else if (isMajor)
                 {
                     dc.DrawLine(MajorTickPen, new Point(x, h - 8), new Point(x, h));
-                    var ft = new FormattedText($"{modX}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 9, TextBrush, dpi);
+                    var ft = new FormattedText($"{modX}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 10, TextBrush, dpi);
                     dc.DrawText(ft, new Point(x + 2, 2));
                 }
                 else if (isMinor && pxPerStitch >= 3)
@@ -116,13 +116,13 @@ public sealed class RulerControl : FrameworkElement
                 if (isSeam)
                 {
                     dc.DrawLine(SeamTickPen, new Point(0, y), new Point(w, y));
-                    var ft = new FormattedText($"{ny}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 9, Brushes.Navy, dpi);
+                    var ft = new FormattedText($"{ny}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 10, Theme.Accent, dpi);
                     dc.DrawText(ft, new Point(2, y + 2));
                 }
                 else if (isMajor)
                 {
                     dc.DrawLine(MajorTickPen, new Point(w - 8, y), new Point(w, y));
-                    var ft = new FormattedText($"{modY}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 9, TextBrush, dpi);
+                    var ft = new FormattedText($"{modY}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font, 10, TextBrush, dpi);
                     dc.DrawText(ft, new Point(2, y + 2));
                 }
                 else if (isMinor && pxPerStitch >= 3)

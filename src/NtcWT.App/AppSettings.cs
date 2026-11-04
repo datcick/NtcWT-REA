@@ -6,7 +6,7 @@ namespace NtcWT.App;
 public sealed class AppSettings
 {
     public List<string> RecentFiles { get; set; } = [];
-    public string? LastUsbFolder { get; set; }
+    public string? LastOpenFolder { get; set; }
     public bool AutoSaveEnabled { get; set; } = true;
     public int AutoSaveIntervalSeconds { get; set; } = 60;
     public bool ShowRulers { get; set; } = true;

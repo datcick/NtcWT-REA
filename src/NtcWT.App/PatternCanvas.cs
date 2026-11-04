@@ -299,8 +299,8 @@ public sealed class PatternCanvas : FrameworkElement
         {
             // Footprint of the brush (or a single stitch) under the cursor.
             int size = Editor.Tool is Tool.Pencil or Tool.Eraser or Tool.Dither ? Editor.BrushSize : 1;
-            int half = size / 2;
-            var r = CellRect(LastWorld.X - half, LastWorld.Y - half, size, size);
+            int lo = Editor.BrushReach(size).Lo;
+            var r = CellRect(LastWorld.X + lo, LastWorld.Y + lo, size, size);
             dc.DrawRectangle(null, HoverShadow, r);
             dc.DrawRectangle(null, HoverPen, r);
         }
@@ -448,13 +448,14 @@ public sealed class PatternCanvas : FrameworkElement
 
         switch (Editor.Tool)
         {
-            case Tool.Fill:
-                Editor.FloodFill(wx, wy, Editor.ActiveCode);
-                return;
-            case Tool.Replace:
+            case Tool.Fill or Tool.Replace:
                 byte target = Editor.Get(wx, wy);
-                Editor.ReplaceAll(target, Editor.ActiveCode);
-                Message?.Invoke($"แทนที่สีรหัส {target} ด้วยรหัส {Editor.ActiveCode} ทั้งผืนแล้ว");
+                bool whole = Editor.Tool == Tool.Replace;
+                int changed = Editor.FillAt(wx, wy, contiguous: !whole);
+                string with = Editor.FillTile is { } tile ? $"ลวดลาย \"{tile.Name}\"" : $"สีรหัส {Editor.ActiveCode}";
+                Message?.Invoke(changed == 0
+                    ? $"ไม่มีอะไรเปลี่ยน — พื้นที่นี้เป็น{with}อยู่แล้ว"
+                    : $"เท{with} {changed:N0} เข็ม {(whole ? $"(ทุกจุดที่เป็นสีรหัส {target} ทั้งผืน)" : "")}");
                 return;
         }
 
@@ -589,6 +590,8 @@ static class ToolNames
         Tool.EllipseFill => "วงรีทึบ",
         Tool.Diamond => "ข้าวหลามตัด",
         Tool.Select => "เลือกบล็อก",
+        Tool.Fill => "เทสี",
+        Tool.Replace => "เทสีทั้งผืน",
         _ => t.ToString(),
     };
 }

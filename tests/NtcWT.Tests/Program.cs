@@ -286,6 +286,103 @@ Test("Autosave: each running copy has its own backup; only copies no longer runn
     }
 });
 
+Test("Thumbnails keep proportions, enlarge by whole stitches and shrink by nearest stitch", () =>
+{
+    var d = new Design(4, 2, [1, 2, 3, 9, 9, 3, 2, 1]);
+    var big = PatternThumbnail.Render(d, 30, 30); // 7.5× → 7× whole stitches
+    Check(big.Width == 28 && big.Height == 14, $"{big.Width}x{big.Height}");
+    var (r, g, b) = Palette.Rgb(2);
+    Check(big.Pixels[0 * 28 + 7] == (unchecked((int)0xFF000000) | (r << 16) | (g << 8) | b), "stitch (1,0) is C2");
+    Check(big.Pixels[13 * 28 + 27] == big.Pixels[0], "stitch (3,1) is C1 like (0,0)");
+
+    var wide = PatternThumbnail.Render(Design.Blank(2048, 100), 100, 100);
+    Check(wide.Width == 100 && wide.Height == 4, $"{wide.Width}x{wide.Height}");
+    Check(PatternThumbnail.Render(Design.Blank(5000, 1), 50, 50).Height == 1, "never zero rows");
+});
+
+Test("LooksLikePattern checks content, not the file name", () =>
+{
+    var s = new MdSettings { Mode = 1, FeederCount = 1 };
+    s.KnitMasks[0] = 1;
+    byte[] md = MdCodec.Compile(new Design(3, 2, [1, 9, 1, 9, 1, 9]), s).FileBytes;
+    Check(PatternThumbnail.LooksLikePattern(md.AsSpan(0, MdCodec.HeaderSize)), "compiled .MD header");
+    s.WacFormat = true;
+    Check(PatternThumbnail.LooksLikePattern(MdCodec.Compile(new Design(3, 2, [1, 9, 1, 9, 1, 9]), s).FileBytes), ".WAC header");
+    Check(!PatternThumbnail.LooksLikePattern(md.AsSpan(0, 1000)), "shorter than the header");
+    Check(!PatternThumbnail.LooksLikePattern(ImageCodecs.EncodeBmp24(new Design(40, 40, new byte[1600]))), "a BMP is not a pattern");
+});
+
+Test("Contiguous fill with a pattern tile: same region as a colour fill, tile anchored at the pattern's origin", () =>
+{
+    // 4×3, a 9-region on the left, a 1-wall in column 2, a separate 9 at column 3
+    byte[] cells = [9, 9, 1, 9,
+                    9, 9, 1, 9,
+                    9, 9, 1, 9];
+    var tile = new PatternTile("t", 2, 2, [2, 3, 4, 5]);
+    var region = TileFill.Region(cells, 4, 3, 0, 0, contiguous: true, wrap: false);
+    Check(region.Length == 6, $"region {region.Length}");
+    int changed = TileFill.Apply(cells, 4, region, tile.At);
+    Check(changed == 6, $"changed {changed}");
+    Same([2, 3, 1, 9,
+          4, 5, 1, 9,
+          2, 3, 1, 9], cells, "tile by absolute position, wall and other region untouched");
+});
+
+Test("Fill with wrap reaches across the edge; whole-pattern mode takes every cell of that colour", () =>
+{
+    byte[] cells = [9, 1, 9,
+                    1, 1, 1];
+    Check(TileFill.Region(cells, 3, 2, 0, 0, contiguous: true, wrap: false).Length == 1, "no wrap: one cell");
+    Check(TileFill.Region(cells, 3, 2, 0, 0, contiguous: true, wrap: true).Length == 2, "wrap: joins the 9 at x=2");
+    Check(TileFill.Region(cells, 3, 2, 1, 0, contiguous: false, wrap: false).Length == 4, "all four 1s");
+    Check(TileFill.Region(cells, 3, 2, 5, 0, contiguous: true, wrap: false).Length == 0, "outside without wrap");
+});
+
+Test("A tile that contains the colour being filled fills once and reports no change when nothing differs", () =>
+{
+    byte[] cells = [9, 9, 9, 9];
+    var tile = new PatternTile("t", 2, 1, [9, 1]);
+    var region = TileFill.Region(cells, 4, 1, 0, 0, true, false);
+    Check(TileFill.Apply(cells, 4, region, tile.At) == 2, "only the cells that change are counted");
+    Same([9, 1, 9, 1], cells, "result");
+    Check(TileFill.Apply(cells, 4, TileFill.Region(cells, 4, 1, 1, 0, false, false), tile.At) == 0, "filling again changes nothing");
+});
+
+Test("Pattern library: saves, reloads, drops damaged tiles and limits size and count", () =>
+{
+    string dir = Path.Combine(Path.GetTempPath(), "ntcwt-tiles-test-" + Guid.NewGuid().ToString("N"));
+    string file = Path.Combine(dir, "fill-patterns.json");
+    try
+    {
+        var lib = new PatternTileLibrary(file);
+        Check(lib.Tiles.Count == 0, "no file yet = empty");
+        Check(lib.Add(new PatternTile(lib.NextName(), 2, 1, [1, 9])) == null, "add");
+        Check(lib.Add(new PatternTile(lib.NextName(), 1, 1, [3])) == null, "add 2");
+        Check(lib.Tiles[1].Name == "ลวดลาย 2", lib.Tiles[1].Name);
+        Check(lib.Add(new PatternTile("big", PatternTileLibrary.MaxSide + 1, 1, new byte[PatternTileLibrary.MaxSide + 1])) != null, "too wide refused");
+        Check(lib.Add(new PatternTile("bad", 1, 1, [16])) != null, "code 16 refused");
+
+        var again = new PatternTileLibrary(file);
+        Check(again.Tiles.Count == 2 && again.Tiles[0].Cells.SequenceEqual(new byte[] { 1, 9 }), "reloaded");
+
+        // A hand-damaged entry is dropped, the good one kept
+        File.WriteAllText(file, File.ReadAllText(file).Replace("\"Width\": 1", "\"Width\": 5"));
+        Check(new PatternTileLibrary(file).Tiles.Count == 1, "tile with wrong cell count dropped");
+        File.WriteAllText(file, "{ not json");
+        Check(new PatternTileLibrary(file).Tiles.Count == 0, "unreadable file = empty, no error");
+
+        var full = new PatternTileLibrary(Path.Combine(dir, "full.json"));
+        for (int i = 0; i < PatternTileLibrary.MaxTiles; i++) full.Add(new PatternTile($"p{i}", 1, 1, [1]));
+        Check(full.Add(new PatternTile("one more", 1, 1, [1])) != null, "count limit");
+        full.Remove(0);
+        Check(full.Tiles.Count == PatternTileLibrary.MaxTiles - 1 && full.Tiles[0].Name == "p1", "remove");
+    }
+    finally
+    {
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+    }
+});
+
 // ---- real sample files from the original PaiLung NtcWT installation -----------------------------
 string? legacy = new[]
 {

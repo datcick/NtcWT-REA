@@ -17,7 +17,7 @@ static class Ui
         w.ResizeMode = ResizeMode.NoResize;
         w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
         w.ShowInTaskbar = false;
-        w.Style = (Style)Application.Current.FindResource("ClassicWindow");
+        w.Style = (Style)Application.Current.FindResource("AppWindow");
         return w;
     }
 
@@ -110,6 +110,34 @@ public sealed class SizeDialog : Window
     }
 }
 
+/// <summary>One line of text (e.g. a fill pattern's name).</summary>
+public sealed class TextDialog : Window
+{
+    public string Value { get; private set; } = "";
+
+    public TextDialog(string title, string label, string value)
+    {
+        Ui.Dialog(this, title, 340);
+        var box = new TextBox { Text = value, MaxLength = 40 };
+        Content = new StackPanel
+        {
+            Margin = new Thickness(8),
+            Children =
+            {
+                Ui.Form((label, box)),
+                Ui.Buttons(this, () =>
+                {
+                    Value = box.Text.Trim();
+                    if (Value.Length > 0) return true;
+                    MessageBox.Show(this, "ใส่ชื่อก่อน", title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return false;
+                }),
+            },
+        };
+        Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+    }
+}
+
 public sealed class ListDialog : Window
 {
     public int SelectedIndex { get; private set; }
@@ -153,14 +181,14 @@ public sealed class HeaderNameDialog : Window
         var txtFile = new TextBlock
         {
             Text = fileName,
-            Foreground = Brushes.DimGray,
+            Foreground = Theme.TextSecondary,
             VerticalAlignment = VerticalAlignment.Center,
         };
         var note = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.DarkSlateGray,
-            FontSize = 11,
+            Foreground = Theme.TextSecondary,
+            FontSize = 11.5,
             Margin = new Thickness(4, 6, 4, 6),
             Text = "เครื่องทอ PaiLung จะแสดงชื่อนี้บนหน้าจอด้านหน้าเครื่อง (ไม่ใช่ชื่อไฟล์บน USB)\n" +
                    "จำกัดเฉพาะตัวอักษรภาษาอังกฤษและตัวเลข สูงสุด 11 ตัวอักษร เช่น PATTERN.MD",
@@ -384,8 +412,16 @@ public sealed class MachineWindow : Window
         var note = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
-            FontSize = 11,
-            Margin = new Thickness(6, 6, 6, 6),
+            FontSize = 11.5,
+            Margin = new Thickness(10, 8, 10, 8),
+        };
+        var noteBorder = new Border
+        {
+            BorderBrush = Theme.Border,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Margin = new Thickness(0, 0, 0, 4),
+            Child = note,
         };
 
         void UpdateModeNote()
@@ -411,12 +447,14 @@ public sealed class MachineWindow : Window
             if (changed)
             {
                 note.Text = $"⚠ โหมดเปลี่ยนจาก Mode {initialMode} → Mode {currentMode}! ความหมายของแถวในไฟล์จะเปลี่ยนไป\n\n{explanation}";
-                note.Foreground = new SolidColorBrush(Color.FromRgb(0xB0, 0x30, 0x00));
+                note.Foreground = Theme.Warning;
+                noteBorder.Background = Theme.WarningSoft;
             }
             else
             {
                 note.Text = explanation;
-                note.Foreground = Brushes.DarkSlateGray;
+                note.Foreground = Theme.TextSecondary;
+                noteBorder.Background = Theme.Bar;
             }
         }
 
@@ -461,16 +499,6 @@ public sealed class MachineWindow : Window
                 ("Knit Tran:", knitTran),
                 ("กลุ่ม Feeder ขอบ:", fourWay),
                 ("SLV:", new StackPanel { Orientation = Orientation.Horizontal, Children = { slv, slvValue } })),
-        };
-
-        var noteBorder = new Border
-        {
-            Background = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xEE)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0xD0, 0xD0, 0xC0)),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(2),
-            Margin = new Thickness(0, 0, 0, 4),
-            Child = note,
         };
 
         Content = new StackPanel
@@ -542,7 +570,8 @@ public sealed class FeederWindow : Window
             bool mapped = cTable[b] != 0 && code < 16;
             var head = new Border
             {
-                Background = mapped ? Ui.CodeBrush(code) : Brushes.DimGray, Margin = new Thickness(1), BorderBrush = Brushes.Black, BorderThickness = new Thickness(1),
+                Background = mapped ? Ui.CodeBrush(code) : Theme.Control, Margin = new Thickness(1), BorderBrush = Theme.Border, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
                 ToolTip = mapped ? $"บิต {b} = สีรหัส {code} ({Palette.Codes[code].Name})" : $"บิต {b} — ไฟล์นี้ไม่ได้กำหนดสีให้บิตนี้ใน c_table",
                 Child = new TextBlock { Text = mapped ? Palette.Codes[code].Short : $"b{b}", Foreground = Brushes.White, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
             };
@@ -564,7 +593,9 @@ public sealed class FeederWindow : Window
                 {
                     bool k = (knit[ff] & bit) != 0, t = (tuck[ff] & bit) != 0;
                     btn.Content = k ? "K" : t ? "T" : "·";
-                    btn.Background = k ? new SolidColorBrush(Color.FromRgb(0x9B, 0xE0, 0x9B)) : t ? new SolidColorBrush(Color.FromRgb(0xF5, 0xD7, 0x7A)) : Brushes.Gainsboro;
+                    btn.Background = k ? Theme.SuccessSoft : t ? Theme.WarningSoft : Theme.Input;
+                    btn.Foreground = k ? Theme.Success : t ? Theme.Warning : Theme.TextMuted;
+                    btn.BorderBrush = k ? Theme.Success : t ? Theme.Warning : Theme.Border;
                     btn.ToolTip = $"Feeder {ff + 1}, บิต {b}: {(k ? "KNIT (ถัก)" : t ? "TUCK (คล้อง)" : "MISS (ลอย)")} — คลิกเพื่อสลับ K → T → ·";
                 }
                 btn.Click += (_, _) =>

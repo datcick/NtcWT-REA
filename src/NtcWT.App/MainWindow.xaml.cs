@@ -1,9 +1,11 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -30,21 +32,42 @@ public partial class MainWindow : Window
 
     static readonly (Tool Tool, string Icon, string Name, string Key, string FullName)[] Tools =
     [
-        (Tool.Pencil, "✏", "ดินสอ", "B", "✏ ดินสอ"),
-        (Tool.Eraser, "⌫", "ยางลบ", "E", "⌫ ยางลบ"),
-        (Tool.Line, "╱", "เส้นตรง", "L", "╱ เส้นตรง"),
-        (Tool.Fill, "▼", "เทสี", "G", "▼ เทสี"),
-        (Tool.Rect, "▭", "สี่เหลี่ยม", "R", "▭ สี่เหลี่ยม"),
-        (Tool.RectFill, "■", "ทึบ", "Shift+R", "■ สี่เหลี่ยมทึบ"),
-        (Tool.Ellipse, "◯", "วงรี", "O", "◯ วงรี"),
-        (Tool.EllipseFill, "●", "ทึบ", "Shift+O", "● วงรีทึบ"),
-        (Tool.Diamond, "◆", "ข้าวหลาม", "K", "◆ ข้าวหลามตัด"),
-        (Tool.Dither, "▦", "Dither", "D", "▦ Dither"),
-        (Tool.Select, "⬚", "เลือก", "M", "⬚ เลือกบล็อก"),
-        (Tool.Picker, "⊙", "ดูดสี", "I", "⊙ ดูดสี"),
-        (Tool.Replace, "⇄", "แทนที่", "A", "⇄ แทนที่สี"),
-        (Tool.Pan, "✋", "เลื่อนจอ", "H / Space", "✋ เลื่อนจอ"),
+        (Tool.Pencil, "pencil", "ดินสอ", "B", "ดินสอ"),
+        (Tool.Eraser, "eraser", "ยางลบ", "E", "ยางลบ"),
+        (Tool.Dither, "dither", "Dither", "D", "Dither"),
+        (Tool.Fill, "fill", "เทสี", "G", "เทสี"),
+        (Tool.Replace, "fill", "เทสีทั้งผืน", "A", "เทสีทั้งผืน"),
+        (Tool.Line, "line", "เส้นตรง", "L", "เส้นตรง"),
+        (Tool.Rect, "rect", "สี่เหลี่ยม", "R", "สี่เหลี่ยม"),
+        (Tool.RectFill, "rect-fill", "สี่เหลี่ยมทึบ", "Shift+R", "สี่เหลี่ยมทึบ"),
+        (Tool.Ellipse, "ellipse", "วงรี", "O", "วงรี"),
+        (Tool.EllipseFill, "ellipse-fill", "วงรีทึบ", "Shift+O", "วงรีทึบ"),
+        (Tool.Diamond, "diamond", "ข้าวหลาม", "K", "ข้าวหลามตัด"),
+        (Tool.Select, "select", "เลือก", "M", "เลือกบล็อก"),
+        (Tool.Picker, "picker", "ดูดสี", "I", "ดูดสี"),
+        (Tool.Pan, "pan", "เลื่อนจอ", "H / Space", "เลื่อนจอ"),
     ];
+
+    /// <summary>
+    /// Buttons of the tool strip. Variants of one tool share a button (outline/filled shape, fill area/whole board);
+    /// the options bar switches between them and the button shows the last one used. Gap starts a new group.
+    /// </summary>
+    static readonly (string Name, string Keys, Tool[] Variants, bool Gap)[] ToolGroups =
+    [
+        ("ดินสอ", "B", [Tool.Pencil], false),
+        ("ยางลบ", "E", [Tool.Eraser], false),
+        ("Dither", "D", [Tool.Dither], false),
+        ("เทสี / ลวดลาย", "G • A = ทั้งผืน", [Tool.Fill, Tool.Replace], false),
+        ("เส้นตรง", "L", [Tool.Line], true),
+        ("สี่เหลี่ยม", "R • Shift+R = ทึบ", [Tool.Rect, Tool.RectFill], false),
+        ("วงรี", "O • Shift+O = ทึบ", [Tool.Ellipse, Tool.EllipseFill], false),
+        ("ข้าวหลามตัด", "K", [Tool.Diamond], false),
+        ("เลือกบล็อก", "M", [Tool.Select], true),
+        ("ดูดสี", "I", [Tool.Picker], false),
+        ("เลื่อนจอ", "H / Space", [Tool.Pan], false),
+    ];
+
+    static string IconOf(Tool t) => Tools.First(x => x.Tool == t).Icon;
 
     const string PlaceHint = "คลิกจุดแรก → เลื่อน/ซูมได้อิสระ (ล้อเมาส์, Space+ลาก, ลูกศร, ชี้ขอบจอ) → คลิกจุดที่สอง • Shift = จัตุรัส/แนวตรง • Esc/คลิกขวา = ยกเลิก";
 
@@ -52,9 +75,9 @@ public partial class MainWindow : Window
     {
         Tool.Pencil => "ดินสอ: คลิกค้างแล้วลากเพื่อวาด • [ ] เปลี่ยนขนาดแปรง • คลิกขวา = ดูดสีเป็นสีลบ",
         Tool.Eraser => "ยางลบ: ลากเพื่อลบเป็นสีลบ (ปกติ MISS) • [ ] เปลี่ยนขนาดแปรง",
-        Tool.Dither => "Dither: ลากเพื่อวาดสลับเข็มตามลายที่เลือกด้านซ้าย",
-        Tool.Fill => "เทสี: คลิกพื้นที่ที่ต้องการเทสีวาด",
-        Tool.Replace => "แทนที่สี: คลิกสีที่ต้องการ แล้วสีนั้นทั้งผืนจะเปลี่ยนเป็นสีวาด",
+        Tool.Dither => "Dither: ลากเพื่อวาดสลับเข็มตามลาย Dither ที่เลือกในแถบด้านบน • [ ] เปลี่ยนขนาดแปรง",
+        Tool.Fill => "เทสี: คลิกพื้นที่เพื่อเทสีวาดหรือลวดลาย (เลือกที่แถบด้านบน) เฉพาะพื้นที่สีเดียวกันที่ติดกัน",
+        Tool.Replace => "เทสีทั้งผืน: คลิกสีใดก็ได้ ทุกจุดที่เป็นสีนั้นทั้งผืนจะเปลี่ยนเป็นสีวาดหรือลวดลาย",
         Tool.Picker => "ดูดสี: คลิกเพื่อใช้สีนั้นเป็นสีวาด แล้วกลับไปใช้เครื่องมือเดิมทันที (คลิกขวาบนกระดานด้วยเครื่องมือใดก็ได้ = ดูดเป็นสีลบ)",
         Tool.Pan => "เลื่อนจอ: ลากเพื่อเลื่อน (ใช้ Space ค้างหรือปุ่มกลางเมาส์ได้ในทุกเครื่องมือ)",
         Tool.Select => "เลือกบล็อก: " + PlaceHint + " • Ctrl+A เลือกทั้งผืน",
@@ -81,7 +104,13 @@ public partial class MainWindow : Window
         {
             topRuler.InvalidateVisual();
             leftRuler.InvalidateVisual();
-            StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
+            UpdateZoomUi();
+        };
+        ZoomSlider.ValueChanged += (_, e) =>
+        {
+            if (syncingZoom) return;
+            canvas.SetZoom((int)Math.Round(e.NewValue));
+            UpdateZoomUi();
         };
 
         PreviewHost.Child = preview;
@@ -90,9 +119,17 @@ public partial class MainWindow : Window
         BuildToolButtons();
         BuildBrushButtons();
         BuildColorStrip();
+        BuildTileStrip();
+        ShowToolOptions(editor.Tool);
+        // The pattern strip scrolls sideways with the mouse wheel (its scroll bar is hidden to fit the bar).
+        TileScroll.PreviewMouseWheel += (_, e) =>
+        {
+            TileScroll.ScrollToHorizontalOffset(TileScroll.HorizontalOffset - e.Delta / 3.0);
+            e.Handled = true;
+        };
 
         editor.Changed += () => { compiled = null; Refresh(); };
-        canvas.CursorMoved += (x, y) => StatusCoord.Text = $"X: {x}  Y: {y}";
+        canvas.CursorMoved += (x, y) => StatusCoord.Text = $"X {x} · Y {y}";
         canvas.Message += Say;
         canvas.ColorsPicked += () =>
         {
@@ -130,7 +167,17 @@ public partial class MainWindow : Window
             if (e.Key == Key.Space) canvas.SetSpace(false);
             if (e.Key is Key.LeftShift or Key.RightShift) canvas.RefreshPlacement();
         };
-        CanvasArea.SizeChanged += (_, _) => KeepPreviewInside();
+    }
+
+    bool syncingZoom;
+
+    void UpdateZoomUi()
+    {
+        syncingZoom = true;
+        ZoomSlider.Value = canvas.Zoom;
+        syncingZoom = false;
+        StatusZoom.Text = $"{canvas.Zoom * 100 / 12}%";
+        ZoomSlider.ToolTip = $"ซูม {canvas.Zoom} px ต่อเข็ม (ล้อเมาส์ หรือ + / -)";
     }
 
     void OnLoaded(object sender, RoutedEventArgs e)
@@ -179,7 +226,6 @@ public partial class MainWindow : Window
             LoadInitialSample();
         }
 
-        Canvas.SetLeft(PreviewWindow, CanvasArea.ActualWidth - PreviewWindow.Width - 12);
         canvas.FitView();
         ApplyViewOptions();
         Refresh();
@@ -213,53 +259,49 @@ public partial class MainWindow : Window
 
     void BuildToolButtons()
     {
-        foreach (var (tool, icon, name, key, fullName) in Tools)
+        foreach (var (name, keys, variants, gap) in ToolGroups)
         {
-            var keyText = new TextBlock
+            if (gap) ToolGrid.Children.Add(new Border { Height = 1, Width = 24, Margin = new Thickness(0, 6, 0, 6), Background = Theme.Border });
+            var tip = new StackPanel
             {
-                Text = key.Split(' ')[0].Replace("Shift+", "⇧"),
-                Foreground = Brushes.Gray,
-                FontSize = 10,
-                Margin = new Thickness(2, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Inlines =
+                        {
+                            new Run(name) { FontWeight = FontWeights.SemiBold },
+                            new Run($"   {keys}") { Foreground = Theme.TextMuted },
+                        },
+                    },
+                    new TextBlock { Text = ToolDescription(variants[0]), Foreground = Theme.TextSecondary, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 320 },
+                },
             };
-            DockPanel.SetDock(keyText, Dock.Right);
-
-            var iconText = new TextBlock
-            {
-                Text = icon,
-                FontWeight = FontWeights.Bold,
-                FontSize = 11,
-                Margin = new Thickness(0, 0, 3, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            DockPanel.SetDock(iconText, Dock.Left);
-
-            var labelText = new TextBlock
-            {
-                Text = name,
-                TextTrimming = TextTrimming.None,
-                VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 11,
-            };
-
-            var content = new DockPanel { LastChildFill = true };
-            content.Children.Add(keyText);
-            content.Children.Add(iconText);
-            content.Children.Add(labelText);
-
             var b = new RadioButton
             {
-                Content = content,
+                Content = Icons.Make(IconOf(variants[0]), 18),
                 Style = (Style)FindResource("ToolButton"),
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                ToolTip = $"{fullName} ({key})\n{ToolHint(tool)}",
-                IsChecked = tool == editor.Tool,
+                ToolTip = tip,
+                IsChecked = variants.Contains(editor.Tool),
             };
-            b.Checked += (_, _) => SelectTool(tool);
-            toolButtons[tool] = b;
+            var group = variants;
+            b.Checked += (_, _) => { if (!selectingTool) SelectTool(lastVariant.GetValueOrDefault(group[0], group[0])); };
+            foreach (var v in variants) toolButtons[v] = b;
             ToolGrid.Children.Add(b);
         }
+    }
+
+    /// <summary>Last variant used per tool button (keyed by the button's first variant).</summary>
+    readonly Dictionary<Tool, Tool> lastVariant = [];
+    bool selectingTool;
+
+    static Tool[] GroupOf(Tool t) => ToolGroups.First(g => g.Variants.Contains(t)).Variants;
+
+    /// <summary>The tool's hint without its leading name ("ดินสอ: ...").</summary>
+    static string ToolDescription(Tool tool)
+    {
+        string hint = ToolHint(tool);
+        return hint[(hint.IndexOf(": ", StringComparison.Ordinal) + 2)..];
     }
 
     void BuildBrushButtons()
@@ -269,18 +311,275 @@ public partial class MainWindow : Window
             var b = new RadioButton
             {
                 Content = $"{size}", GroupName = "brush", Style = (Style)FindResource("RaisedButton"),
-                Margin = new Thickness(1), IsChecked = size == 1, ToolTip = $"แปรง {size}×{size} เข็ม  ( [ เล็กลง • ] ใหญ่ขึ้น )",
+                Width = 30, Padding = new Thickness(0), Margin = new Thickness(0, 0, 3, 0), IsChecked = size == 1,
+                ToolTip = $"แปรง {size}×{size} เข็ม  ( [ เล็กลง • ] ใหญ่ขึ้น )",
             };
-            b.Checked += (_, _) => { editor.BrushSize = size; canvas.InvalidateVisual(); Say($"ขนาดแปรง {size}×{size}"); };
+            b.Checked += (_, _) => { if (!syncingBrush) SetBrushSize(size); };
             brushButtons.Add(b);
             BrushGrid.Children.Add(b);
         }
+
+        // Any size can be typed: Enter or leaving the box applies it, Esc puts the current size back.
+        var minus = new Button { Content = "−", Width = 26, Padding = new Thickness(0), Margin = new Thickness(0, 0, 3, 0), ToolTip = "เล็กลง 1 ( [ )" };
+        var plus = new Button { Content = "+", Width = 26, Padding = new Thickness(0), Margin = new Thickness(3, 0, 6, 0), ToolTip = "ใหญ่ขึ้น 1 ( ] )" };
+        minus.Click += (_, _) => SetBrushSize(editor.BrushSize - 1);
+        plus.Click += (_, _) => SetBrushSize(editor.BrushSize + 1);
+        brushSizeBox.PreviewTextInput += (_, e) => e.Handled = !e.Text.All(char.IsAsciiDigit);
+        DataObject.AddPastingHandler(brushSizeBox, (_, e) =>
+        {
+            if (e.DataObject.GetData(typeof(string)) is not string s || !s.Trim().All(char.IsAsciiDigit)) e.CancelCommand();
+        });
+        brushSizeBox.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Enter or Key.Escape)) return;
+            if (e.Key == Key.Enter) ApplyTypedBrushSize(); else ShowBrushSize();
+            canvas.Focus(); // back to drawing, so the tool keys work again
+            e.Handled = true;
+        };
+        brushSizeBox.LostKeyboardFocus += (_, _) => ApplyTypedBrushSize();
+        brushSizeBox.GotKeyboardFocus += (_, _) => brushSizeBox.SelectAll();
+
+        BrushPanel.Children.Add(minus);
+        BrushPanel.Children.Add(brushSizeBox);
+        BrushPanel.Children.Add(plus);
+        BrushPanel.Children.Add(new TextBlock { Text = "เข็ม", VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.TextSecondary });
+        ShowBrushSize();
     }
 
-    void StepBrush(int delta)
+    const int MaxBrushSize = 99;
+    readonly TextBox brushSizeBox = new()
     {
-        int i = Math.Clamp(Array.IndexOf(BrushSizes, editor.BrushSize) + delta, 0, BrushSizes.Length - 1);
-        brushButtons[i].IsChecked = true;
+        Width = 42, MinHeight = 26, MaxLength = 2, TextAlignment = TextAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+        ToolTip = $"พิมพ์ขนาดแปรง 1–{MaxBrushSize} เข็ม แล้วกด Enter",
+    };
+    bool syncingBrush;
+
+    void SetBrushSize(int size)
+    {
+        size = Math.Clamp(size, 1, MaxBrushSize);
+        editor.BrushSize = size;
+        ShowBrushSize();
+        canvas.InvalidateVisual();
+        Say($"ขนาดแปรง {size}×{size} เข็ม");
+    }
+
+    /// <summary>Puts the current size in the box and lights the matching quick button (none for other sizes).</summary>
+    void ShowBrushSize()
+    {
+        syncingBrush = true;
+        for (int i = 0; i < brushButtons.Count; i++) brushButtons[i].IsChecked = BrushSizes[i] == editor.BrushSize;
+        brushSizeBox.Text = editor.BrushSize.ToString(CultureInfo.InvariantCulture);
+        syncingBrush = false;
+    }
+
+    void ApplyTypedBrushSize()
+    {
+        if (int.TryParse(brushSizeBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int size) && size >= 1)
+        {
+            if (size != editor.BrushSize || size > MaxBrushSize) SetBrushSize(size); else ShowBrushSize();
+        }
+        else
+        {
+            ShowBrushSize();
+            Say($"ขนาดแปรงต้องเป็นตัวเลข 1–{MaxBrushSize}");
+        }
+    }
+
+    void StepBrush(int delta) => SetBrushSize(editor.BrushSize + delta);
+
+    /// <summary>The options bar shows only what the selected tool uses.</summary>
+    void ShowToolOptions(Tool tool)
+    {
+        var entry = Tools.First(t => t.Tool == tool);
+        static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+        bool rect = tool is Tool.Rect or Tool.RectFill, ellipse = tool is Tool.Ellipse or Tool.EllipseFill;
+        BrushOptions.Visibility = Show(tool is Tool.Pencil or Tool.Eraser or Tool.Dither);
+        DitherOptions.Visibility = Show(tool == Tool.Dither);
+        ShapeOptions.Visibility = Show(rect || ellipse);
+        FillOptions.Visibility = Show(tool is Tool.Fill or Tool.Replace);
+        WrapOptions.Visibility = Show(tool is not (Tool.Select or Tool.Picker or Tool.Pan));
+        if (rect || ellipse)
+        {
+            ShapeOutline.Content = Icons.Make(rect ? "rect" : "ellipse", 15);
+            ShapeFilled.Content = Icons.Make(rect ? "rect-fill" : "ellipse-fill", 15);
+            ShapeOutline.IsChecked = tool is Tool.Rect or Tool.Ellipse;
+            ShapeFilled.IsChecked = !ShapeOutline.IsChecked;
+        }
+        ChkContiguous.IsChecked = tool != Tool.Replace;
+        OptionsToolIcon.Content = Icons.Make(entry.Icon, 18);
+        OptionsToolName.Text = entry.FullName;
+        OptionsToolName.ToolTip = ToolDescription(tool);
+    }
+
+    void OnShapeStyle(object sender, RoutedEventArgs e)
+    {
+        bool filled = ShapeFilled.IsChecked == true;
+        SelectTool(editor.Tool is Tool.Rect or Tool.RectFill
+            ? filled ? Tool.RectFill : Tool.Rect
+            : filled ? Tool.EllipseFill : Tool.Ellipse);
+    }
+
+    void OnContiguousChanged(object sender, RoutedEventArgs e) => SelectTool(ChkContiguous.IsChecked == true ? Tool.Fill : Tool.Replace);
+
+    // ---- fill patterns ----------------------------------------------------------------------
+
+    readonly PatternTileLibrary tileLibrary = new(PatternTileLibrary.DefaultPath);
+    int selectedTile = -1;
+    bool fillWithTile;
+    readonly List<Border> tileChips = [];
+
+    void OnFillSource(object sender, RoutedEventArgs e)
+    {
+        fillWithTile = FillWithTile.IsChecked == true;
+        if (fillWithTile && selectedTile < 0)
+        {
+            if (tileLibrary.Tiles.Count > 0) selectedTile = 0;
+            else
+            {
+                fillWithTile = false;
+                Say("ยังไม่มีลวดลาย — ใช้เครื่องมือเลือกบล็อก (M) ลากเลือกพื้นที่บนกระดาน แล้วกด + ที่แถบลวดลาย");
+            }
+        }
+        ApplyFillSource();
+    }
+
+    /// <summary>Hands the chosen source to the editor and shows it on the options bar and the strip.</summary>
+    void ApplyFillSource()
+    {
+        if (selectedTile >= tileLibrary.Tiles.Count) selectedTile = tileLibrary.Tiles.Count - 1;
+        if (selectedTile < 0) fillWithTile = false;
+        editor.FillTile = fillWithTile ? tileLibrary.Tiles[selectedTile] : null;
+        FillWithTile.IsChecked = fillWithTile;
+        FillWithColor.IsChecked = !fillWithTile;
+        for (int i = 0; i < tileChips.Count; i++)
+        {
+            bool on = i == selectedTile;
+            tileChips[i].BorderBrush = on && fillWithTile ? Theme.Accent : on ? Theme.TextSecondary : Theme.Border;
+            tileChips[i].BorderThickness = new Thickness(on ? 2 : 1);
+        }
+    }
+
+    void BuildTileStrip()
+    {
+        TileStrip.Children.Clear();
+        tileChips.Clear();
+        if (tileLibrary.Tiles.Count == 0)
+        {
+            TileStrip.Children.Add(new TextBlock
+            {
+                Text = "ยังไม่มี — เลือกพื้นที่ด้วยเครื่องมือเลือกบล็อก แล้วกด +",
+                Foreground = Theme.TextMuted, VerticalAlignment = VerticalAlignment.Center,
+            });
+            ApplyFillSource();
+            return;
+        }
+        for (int i = 0; i < tileLibrary.Tiles.Count; i++)
+        {
+            var tile = tileLibrary.Tiles[i];
+            int index = i;
+            var image = new Image { Source = TileBitmap(tile, 30), Width = 30, Height = 30, Stretch = Stretch.None };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+            var big = new Image { Source = TileBitmap(tile, 120), Width = 120, Height = 120, Stretch = Stretch.None, Margin = new Thickness(0, 6, 0, 0) };
+            var chip = new Border
+            {
+                Width = 34, Height = 34, CornerRadius = new CornerRadius(5), Margin = new Thickness(0, 0, 4, 0),
+                Background = Theme.Back, BorderBrush = Theme.Border, BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
+                Child = new Border { CornerRadius = new CornerRadius(3), ClipToBounds = true, Child = image },
+                ToolTip = new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = tile.Name, FontWeight = FontWeights.SemiBold },
+                        new TextBlock { Text = $"{tile.Width} × {tile.Height} เข็ม • คลิก = ใช้เทสี • คลิกขวา = เปลี่ยนชื่อ / ลบ", Foreground = Theme.TextSecondary },
+                        big,
+                    },
+                },
+            };
+            chip.MouseLeftButtonDown += (_, _) => UseTile(index);
+            chip.ContextMenu = TileMenu(index);
+            tileChips.Add(chip);
+            TileStrip.Children.Add(chip);
+        }
+        ApplyFillSource();
+    }
+
+    ContextMenu TileMenu(int index)
+    {
+        var use = new MenuItem { Header = "ใช้ลวดลายนี้เทสี" };
+        use.Click += (_, _) => UseTile(index);
+        var rename = new MenuItem { Header = "เปลี่ยนชื่อ..." };
+        rename.Click += (_, _) =>
+        {
+            var dlg = new TextDialog("เปลี่ยนชื่อลวดลาย", "ชื่อลวดลาย:", tileLibrary.Tiles[index].Name) { Owner = this };
+            if (dlg.ShowDialog() != true) return;
+            tileLibrary.Rename(index, dlg.Value);
+            BuildTileStrip();
+        };
+        var delete = new MenuItem { Header = "ลบลวดลาย" };
+        delete.Click += (_, _) =>
+        {
+            string name = tileLibrary.Tiles[index].Name;
+            if (MessageBox.Show(this, $"ลบลวดลาย \"{name}\"?\n(ลายที่เทไปแล้วบนกระดานไม่เปลี่ยน)", "ลบลวดลาย",
+                    MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            tileLibrary.Remove(index);
+            if (selectedTile == index) selectedTile = tileLibrary.Tiles.Count > 0 ? Math.Min(index, tileLibrary.Tiles.Count - 1) : -1;
+            else if (selectedTile > index) selectedTile--;
+            BuildTileStrip();
+            Say($"ลบลวดลาย \"{name}\" แล้ว");
+        };
+        return new ContextMenu { Items = { use, rename, new Separator(), delete } };
+    }
+
+    /// <summary>Picks a pattern from the strip: fill with it from now on (switches to the fill tool).</summary>
+    void UseTile(int index)
+    {
+        selectedTile = index;
+        fillWithTile = true;
+        ApplyFillSource();
+        if (editor.Tool is not (Tool.Fill or Tool.Replace)) SelectTool(lastVariant.GetValueOrDefault(Tool.Fill, Tool.Fill));
+        var t = tileLibrary.Tiles[index];
+        Say($"เทด้วยลวดลาย \"{t.Name}\" ({t.Width}×{t.Height}) — คลิกพื้นที่บนกระดานเพื่อเท");
+    }
+
+    void OnSaveSelectionAsTile(object? sender, RoutedEventArgs? e)
+    {
+        var tile = editor.SelectionAsTile(tileLibrary.NextName());
+        if (tile == null)
+        {
+            SelectTool(Tool.Select);
+            Say("ลากเลือกพื้นที่ที่จะเป็นลวดลายบนกระดาน (คลิกมุมหนึ่ง แล้วคลิกอีกมุม) แล้วกด + ที่แถบลวดลายอีกครั้ง");
+            return;
+        }
+        if (tileLibrary.Add(tile) is { } problem)
+        {
+            MessageBox.Show(this, problem, "บันทึกลวดลายไม่ได้", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        selectedTile = tileLibrary.Tiles.Count - 1;
+        fillWithTile = true;
+        BuildTileStrip();
+        TileScroll.ScrollToRightEnd();
+        Say($"บันทึก \"{tile.Name}\" ({tile.Width}×{tile.Height} เข็ม) แล้ว — เลือกเครื่องมือเทสี (G) แล้วคลิกพื้นที่เพื่อเทลวดลายนี้ • คลิกขวาที่ลวดลายเพื่อเปลี่ยนชื่อ/ลบ");
+    }
+
+    /// <summary>
+    /// Small picture of a tile: shown twice across when it is small (so the repeat is visible), else once,
+    /// stitch-for-stitch nearest, on a square of <paramref name="px"/> pixels.
+    /// </summary>
+    static BitmapSource TileBitmap(PatternTile t, int px)
+    {
+        int side = Math.Max(t.Width, t.Height);
+        double cellPx = side * 2 <= px ? px / (side * 2.0) : px / (double)side;
+        var pixels = new int[px * px];
+        for (int y = 0; y < px; y++)
+            for (int x = 0; x < px; x++)
+            {
+                var (r, g, b) = Palette.Rgb(t.At((int)(x / cellPx), (int)(y / cellPx)));
+                pixels[y * px + x] = (r << 16) | (g << 8) | b;
+            }
+        var bmp = BitmapSource.Create(px, px, 96, 96, PixelFormats.Bgr32, null, pixels, px * 4);
+        bmp.Freeze();
+        return bmp;
     }
 
     void PickCodeKey(int code)
@@ -334,23 +633,23 @@ public partial class MainWindow : Window
 
             var txt = new TextBlock
             {
-                Text = code.ToString(), FontSize = 10, FontWeight = FontWeights.Bold,
+                Text = code.ToString(), FontSize = 11, FontWeight = FontWeights.SemiBold,
                 Foreground = light ? Brushes.Black : Brushes.White,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             };
 
             var chip = new Border
             {
-                Width = 24, Height = 24, Margin = new Thickness(1), Background = BrushFor(code),
-                BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
+                Width = 34, Height = 28, Margin = new Thickness(0, 0, 4, 4), Background = BrushFor(code), CornerRadius = new CornerRadius(5),
+                BorderBrush = Theme.Border, BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
                 ToolTip = $"รหัส {code}: {info.Name}\nคลิกซ้าย = สีวาด • คลิกขวา = สีลบ",
                 Child = txt,
             };
             chip.MouseLeftButtonDown += (_, _) => PickCodeKey(code);
             chip.MouseRightButtonDown += (_, _) => { editor.EraseCode = code; UpdateSwatches(); Say($"สีลบ: รหัส {code} — {info.Name}"); };
             colorChips.Add(chip); // indexed by code, so MISS keeps its slot even though it isn't shown here
-            // MISS has its own button (MissChip) next to the colour swatches.
-            if (code != Palette.Miss) ColorStrip.Items.Add(chip);
+            // MISS has its own button (MissChip) below the colour swatches.
+            if (code != Palette.Miss) ColorStrip.Children.Add(chip);
         }
     }
 
@@ -371,9 +670,18 @@ public partial class MainWindow : Window
         if (tool == Tool.Picker && editor.Tool != Tool.Picker) toolBeforePicker = editor.Tool;
         if (editor.Tool != tool) canvas.CancelPlacement();
         editor.Tool = tool;
-        if (toolButtons.TryGetValue(tool, out var b) && b.IsChecked != true) b.IsChecked = true;
+        var group = GroupOf(tool);
+        lastVariant[group[0]] = tool;
+        if (toolButtons.TryGetValue(tool, out var b))
+        {
+            if (group.Length > 1) b.Content = Icons.Make(IconOf(tool), 18); // the button shows the variant in use
+            selectingTool = true;
+            b.IsChecked = true;
+            selectingTool = false;
+        }
         canvas.Cursor = tool == Tool.Pan ? Cursors.Hand : Cursors.Cross;
         canvas.InvalidateVisual();
+        ShowToolOptions(tool);
         Say(ToolHint(tool));
     }
 
@@ -393,21 +701,27 @@ public partial class MainWindow : Window
         if (!usable.Contains(editor.EraseCode)) editor.EraseCode = Palette.Miss;
 
         SwatchFg.Background = BrushFor(editor.ActiveCode);
+        FillColorChip.Background = SwatchFg.Background;
         SwatchBg.Background = BrushFor(editor.EraseCode);
+        SwatchFgText.Text = $"สีวาด  {editor.ActiveCode} · {Palette.Codes[editor.ActiveCode].Name}";
+        SwatchBgText.Text = $"สีลบ  {editor.EraseCode} · {Palette.Codes[editor.EraseCode].Name}";
 
+        // Drawing colour: white ring • erase colour: accent ring (the same pairing as the two swatches)
+        Brush Ring(int code, Brush normal) => code == editor.ActiveCode ? Theme.Text : code == editor.EraseCode ? Theme.Accent : normal;
+        Thickness RingWidth(int code) => new(code == editor.ActiveCode || code == editor.EraseCode ? 2 : 1);
         for (int i = 0; i < colorChips.Count; i++)
         {
-            colorChips[i].BorderBrush = i == editor.ActiveCode ? Brushes.Yellow : i == editor.EraseCode ? Brushes.White : Brushes.Black;
-            colorChips[i].BorderThickness = new Thickness(i == editor.ActiveCode || i == editor.EraseCode ? 2 : 1);
+            colorChips[i].BorderBrush = Ring(i, Theme.Border);
+            colorChips[i].BorderThickness = RingWidth(i);
             colorChips[i].Visibility = usable.Contains((byte)i) ? Visibility.Visible : Visibility.Collapsed;
         }
-        bool missActive = editor.ActiveCode == Palette.Miss, missErase = editor.EraseCode == Palette.Miss;
-        MissChip.BorderBrush = missActive ? Brushes.Yellow : missErase ? Brushes.White : Brushes.Black;
-        MissChip.BorderThickness = new Thickness(missActive || missErase ? 2 : 1);
+        MissChip.BorderBrush = Ring(Palette.Miss, Theme.BorderStrong);
+        MissChip.BorderThickness = RingWidth(Palette.Miss);
+        SwatchBg.BorderBrush = Theme.Accent;
 
         if (dropsCodes)
         {
-            PaletteModeNote.Text = "Mode 1: แสดงเฉพาะสีด้ายที่เครื่องถักได้ • TUCK ตั้งที่ตาราง Feeder (F3)";
+            PaletteModeNote.Text = "Mode 1: แสดงเฉพาะสีด้ายที่เครื่องถักได้ — TUCK ตั้งที่ตาราง Feeder (F3)";
             PaletteModeNote.Visibility = Visibility.Visible;
         }
         else
@@ -426,25 +740,45 @@ public partial class MainWindow : Window
         string name = GetDisplayFileName();
         Title = $"{(editor.Dirty ? "*" : "")}{name} — NtcWT Pattern Studio";
         StatusSize.Text = $"{editor.Width} × {editor.Height} เข็ม";
-        StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
-        StatusFile.Text = compiled != null ? $".MD {compiled.FileBytes.Length:N0} bytes" : "(ยังไม่คอมไพล์)";
+        UpdateZoomUi();
+        StatusFile.Text = compiled != null ? $".MD {compiled.FileBytes.Length:N0} bytes" : "ยังไม่คอมไพล์";
         RawRowsNote.Visibility = editor.Doc.RawRows ? Visibility.Visible : Visibility.Collapsed;
 
-        var sb = new StringBuilder();
-        sb.AppendLine($"ชื่อไฟล์ {name}");
-        sb.AppendLine($"ชื่อเครื่อง {s.PatternName}");
-        sb.AppendLine($"ขนาด    {editor.Width} × {editor.Height}");
-        sb.AppendLine($"Mode    {s.Mode}{(editor.Doc.RawRows ? " (แถวเครื่อง)" : "")}");
-        sb.AppendLine($"Gauge   {s.Gauge}G");
-        sb.AppendLine($"Needles {s.Needles}");
-        sb.AppendLine($"Feeders {s.FeederCount}");
+        SavedIcon.Content = Icons.Make(editor.Dirty ? "unsaved" : "saved", 13);
+        SavedText.Text = editor.Dirty ? "ยังไม่บันทึก" : "บันทึกแล้ว";
+        SavedState.SetValue(TextElement.ForegroundProperty, editor.Dirty ? Theme.Warning : Theme.Success);
+
+        var rows = new List<(string Key, string Value, Brush? Color)>
+        {
+            ("ไฟล์", name, null),
+            ("ชื่อในเครื่อง", s.PatternName, null),
+            ("ขนาด", $"{editor.Width} × {editor.Height} เข็ม", null),
+            ("Mode", $"{s.Mode}{(editor.Doc.RawRows ? " · แถวเครื่อง" : "")}", null),
+            ("Gauge", $"{s.Gauge}G", null),
+            ("Needles", $"{s.Needles:N0}", null),
+            ("Feeder", $"{s.FeederCount}", null),
+        };
         if (compiled != null)
         {
-            sb.AppendLine($"Storage {compiled.Width} × {compiled.Height}");
-            sb.Append($"ไฟล์    {compiled.FileBytes.Length:N0} B");
+            rows.Add(("ในเครื่อง", $"{compiled.Width} × {compiled.Height}", null));
+            rows.Add(("ขนาดไฟล์", $"{compiled.FileBytes.Length:N0} ไบต์", null));
         }
-        else if (compileError != null) sb.Append($"⚠ {compileError}");
-        InfoText.Text = sb.ToString();
+        else if (compileError != null) rows.Add(("คอมไพล์", compileError, Theme.Danger));
+
+        InfoGrid.Children.Clear();
+        InfoGrid.RowDefinitions.Clear();
+        for (int i = 0; i < rows.Count; i++)
+        {
+            InfoGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var key = new TextBlock { Text = rows[i].Key, Style = (Style)FindResource("InfoKey") };
+            var value = new TextBlock { Text = rows[i].Value, Margin = new Thickness(0, 2, 0, 2), TextWrapping = TextWrapping.Wrap };
+            if (rows[i].Color is { } c) value.Foreground = c;
+            Grid.SetRow(key, i);
+            Grid.SetRow(value, i);
+            Grid.SetColumn(value, 1);
+            InfoGrid.Children.Add(key);
+            InfoGrid.Children.Add(value);
+        }
     }
 
     void Refresh()
@@ -475,7 +809,7 @@ public partial class MainWindow : Window
 
     void RefreshPreview()
     {
-        if (PreviewWindow.Visibility != Visibility.Visible) return;
+        if (RightDock.Visibility != Visibility.Visible || !PreviewPanel.IsExpanded) return;
         preview.MachineView = PreviewMode.SelectedIndex == 1;
         preview.Repeat = PreviewRepeat.SelectedIndex == 1 ? 5 : 3;
         PreviewRepeat.IsEnabled = !preview.MachineView;
@@ -492,13 +826,13 @@ public partial class MainWindow : Window
     {
         canvas.CenterOn(x, y);
         canvas.HighlightPoint(x, y);
-        StatusCoord.Text = $"X: {x}  Y: {y}";
+        StatusCoord.Text = $"X {x} · Y {y}";
         Say($"กระโดดไปยังพิกัด X={x}, Y={y}");
     }
 
     // ---- files & Drag-and-Drop -------------------------------------------------------------
 
-    const string OpenFilter = "ไฟล์ลายทั้งหมด|*.md;*.wac;*.bmp;*.pcx;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.tiff|" +
+    internal const string OpenFilter ="ไฟล์ลายทั้งหมด|*.md;*.wac;*.bmp;*.pcx;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.tiff|" +
                               "ไฟล์เครื่องทอ (*.md;*.wac)|*.md;*.wac|รูปภาพ|*.bmp;*.pcx;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.tiff|ทุกไฟล์|*.*";
 
     void OnWindowDragOver(object sender, DragEventArgs e)
@@ -572,9 +906,16 @@ public partial class MainWindow : Window
     void OnOpen(object? sender, RoutedEventArgs? e)
     {
         if (!ConfirmDiscard()) return;
-        var dlg = new OpenFileDialog { Filter = OpenFilter, Title = "เปิดไฟล์ลาย" };
-        if (editor.FilePath != null) dlg.InitialDirectory = Path.GetDirectoryName(editor.FilePath);
-        if (dlg.ShowDialog(this) == true) OpenPath(dlg.FileName);
+        // Start where the work is: the open file's folder, else the last folder opened from, else Documents.
+        string? start = editor.FilePath != null ? Path.GetDirectoryName(editor.FilePath) : null;
+        if (start == null || !Directory.Exists(start)) start = AppSettings.Current.LastOpenFolder;
+        if (start == null || !Directory.Exists(start)) start = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
+        var dlg = new PatternOpenWindow(start) { Owner = this };
+        if (dlg.ShowDialog() != true || dlg.FileName == null) return;
+        AppSettings.Current.LastOpenFolder = Path.GetDirectoryName(dlg.FileName);
+        AppSettings.Current.Save();
+        OpenPath(dlg.FileName);
     }
 
     public void OpenPath(string path)
@@ -694,6 +1035,7 @@ public partial class MainWindow : Window
             if (editor.FilePath != null) dlg.InitialDirectory = Path.GetDirectoryName(editor.FilePath);
             if (dlg.ShowDialog(this) != true) return false;
             path = dlg.FileName;
+            if (!ConfirmUsbFileName(path)) return false;
 
             // First save / Save As: confirm the name the machine will show. A new pattern starts from the file name
             // (not its "NEW.MD" placeholder); an opened file or a name the user typed keeps that name.
@@ -706,7 +1048,25 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Writes the pattern as a machine file. With <paramref name="asCopy"/> (USB, .WAC export) the working file,
+    /// On a flash drive, a file name longer than 8 letters + .MD, or with non-English letters, may not show on the
+    /// machine (the rule the old USB save enforced). Warns and lets the user go back and pick another name.
+    /// </summary>
+    bool ConfirmUsbFileName(string path)
+    {
+        bool removable;
+        try { removable = new DriveInfo(Path.GetPathRoot(path)!).DriveType == DriveType.Removable; }
+        catch (ArgumentException) { return true; } // network paths and the like
+        string name = Path.GetFileName(path);
+        if (!removable || (name.Length <= 11 && name.All(c => c is > ' ' and <= '~'))) return true;
+        return MessageBox.Show(this,
+            $"กำลังบันทึกลงแฟลชไดรฟ์ด้วยชื่อ {name}\n\n" +
+            "ชื่อไฟล์สำหรับเครื่องทอควรเป็นภาษาอังกฤษ/ตัวเลข ไม่มีช่องว่าง และยาวไม่เกิน 11 ตัวอักษรรวม .MD (เช่น ARGYLE01.MD) " +
+            "ไม่เช่นนั้นเครื่องอาจอ่านชื่อไฟล์ไม่ได้\n\nบันทึกด้วยชื่อนี้ต่อหรือไม่?",
+            "ชื่อไฟล์บน USB", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+    }
+
+    /// <summary>
+    /// Writes the pattern as a machine file. With <paramref name="asCopy"/> (.WAC export) the working file,
     /// its path and its unsaved state are left as they were, so the next Ctrl+S still goes to the working file.
     /// </summary>
     public bool SaveMachineFile(string path, bool askOnWarnings = true, bool asCopy = false)
@@ -716,7 +1076,7 @@ public partial class MainWindow : Window
         var s = doc.Settings.Clone();
         s.WacFormat = path.EndsWith(".wac", StringComparison.OrdinalIgnoreCase);
 
-        // USB copies and .WAC exports skip the name dialog: a pattern whose name was never chosen takes the file name.
+        // .WAC exports skip the name dialog: a pattern whose name was never chosen takes the file name.
         s.PatternName = HeaderNameFor(path);
         string nameNote = $" • ชื่อในเครื่องทอ: {s.PatternName}";
 
@@ -883,12 +1243,6 @@ public partial class MainWindow : Window
         Say($"โหลด{label}");
     }
 
-    void OnUsb(object? sender, RoutedEventArgs? e)
-    {
-        var dlg = new UsbWindow(this, editor) { Owner = this };
-        dlg.ShowDialog();
-    }
-
     void OnClosing(object? sender, CancelEventArgs e)
     {
         if (!ConfirmDiscard())
@@ -958,21 +1312,21 @@ public partial class MainWindow : Window
     void OnZoomIn(object? sender, RoutedEventArgs? e)
     {
         canvas.SetZoom(canvas.Zoom + Math.Max(1, canvas.Zoom / 4));
-        StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
+        UpdateZoomUi();
         Say($"ซูม {canvas.Zoom} px/เข็ม");
     }
 
     void OnZoomOut(object? sender, RoutedEventArgs? e)
     {
         canvas.SetZoom(canvas.Zoom - Math.Max(1, canvas.Zoom / 4));
-        StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
+        UpdateZoomUi();
         Say($"ซูม {canvas.Zoom} px/เข็ม");
     }
 
     void OnFit(object? sender, RoutedEventArgs? e)
     {
         canvas.FitView();
-        StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
+        UpdateZoomUi();
     }
 
     void OnCenter(object sender, RoutedEventArgs e) => canvas.CenterView();
@@ -998,7 +1352,7 @@ public partial class MainWindow : Window
         canvas.ShowGrid = MenuGrid.IsChecked;
         canvas.Surround = MenuSurround.IsChecked;
         canvas.DimSurround = MenuDim.IsChecked;
-        PreviewWindow.Visibility = MenuPreview.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+        RightDock.Visibility = MenuPanels.IsChecked ? Visibility.Visible : Visibility.Collapsed;
 
         bool showRulers = MenuRuler.IsChecked;
         TopRulerHost.Visibility = showRulers ? Visibility.Visible : Visibility.Collapsed;
@@ -1048,7 +1402,7 @@ public partial class MainWindow : Window
     void OnShortcuts(object sender, RoutedEventArgs e)
     {
         var sb = new StringBuilder("เครื่องมือ\n");
-        foreach (var (_, _, _, key, fullName) in Tools) sb.AppendLine($"   {key,-10} {fullName[2..]}");
+        foreach (var (_, _, _, key, fullName) in Tools) sb.AppendLine($"   {key,-10} {fullName}");
         sb.AppendLine("\nวาดรูปทรง (เส้นตรง สี่เหลี่ยม วงรี ข้าวหลามตัด เลือกบล็อก)");
         sb.AppendLine("   คลิกจุดแรก → เลื่อน/ซูมได้อิสระ → คลิกจุดที่สองเพื่อวาด");
         sb.AppendLine("   Shift        จัตุรัส / วงกลม / เส้นแนวตรง-45°");
@@ -1061,14 +1415,15 @@ public partial class MainWindow : Window
         sb.AppendLine("   + / - ซูม • 0 พอดีหน้าจอ");
         sb.AppendLine("\nสีและแปรง");
         sb.AppendLine("   1..9 สีวาดรหัสนั้น • X สลับสีวาด/สีลบ");
-        sb.AppendLine("   [ / ] แปรงเล็กลง / ใหญ่ขึ้น");
+        sb.AppendLine($"   [ / ] แปรงเล็กลง / ใหญ่ขึ้นทีละ 1 (หรือพิมพ์ขนาด 1–{MaxBrushSize} ที่ช่องด้านซ้าย)");
         sb.AppendLine("   คลิกขวาบนกระดาน = ดูดสีเป็นสีลบ");
         sb.AppendLine("\nทั่วไป");
-        sb.AppendLine("   Ctrl+N/O/S   ใหม่ / เปิด / บันทึก");
+        sb.AppendLine("   Ctrl+N/O/S   ใหม่ / เปิด / บันทึก • Ctrl+Shift+S บันทึกเป็น (บันทึกลง USB: เลือกไดรฟ์ USB)");
         sb.AppendLine("   Ctrl+Z / Y   ย้อนกลับ / ทำซ้ำ");
         sb.AppendLine("   Ctrl+A / D   เลือกทั้งผืน / ยกเลิกการเลือก");
         sb.AppendLine("   Ctrl+C / V   คัดลอก / วางที่ตำแหน่งเมาส์ • Delete ลบบล็อก");
-        sb.AppendLine("   F1 ปุ่มลัด • F2 ตั้งค่าเครื่อง • F3 Feeder • F4 ตรวจสอบ • F5 USB");
+        sb.AppendLine("   F1 ปุ่มลัด • F2 ตั้งค่าเครื่อง • F3 Feeder • F4 ตรวจสอบ");
+        sb.AppendLine("   USB: เปิด = Ctrl+O แล้วเลือกไดรฟ์ 🔌 USB • บันทึก = Ctrl+Shift+S แล้วเลือกไดรฟ์ USB");
         MessageBox.Show(this, sb.ToString(), "ปุ่มลัด");
     }
 
@@ -1128,7 +1483,6 @@ public partial class MainWindow : Window
             case Key.F2: OnMachine(null, null); break;
             case Key.F3: OnFeeders(null, null); break;
             case Key.F4: OnValidate(null, null); break;
-            case Key.F5: OnUsb(null, null); break;
             case Key.Delete: OnDeleteSelection(null, null); break;
             case Key.Escape:
                 if (!canvas.CancelPlacement() && editor.Selection != null)
@@ -1163,44 +1517,12 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    // ---- floating preview window -----------------------------------------------------------
+    // ---- preview panel ---------------------------------------------------------------------
 
-    Point? previewDrag;
-
-    void OnPreviewDragStart(object sender, MouseButtonEventArgs e)
+    // A collapsed preview isn't redrawn on every stroke; opening it catches up.
+    void OnPreviewPanelToggled(object sender, RoutedEventArgs e)
     {
-        previewDrag = e.GetPosition(PreviewWindow);
-        PreviewTitle.CaptureMouse();
-    }
-
-    void OnPreviewDrag(object sender, MouseEventArgs e)
-    {
-        if (previewDrag is not { } grab) return;
-        var p = e.GetPosition(Overlay);
-        Canvas.SetLeft(PreviewWindow, p.X - grab.X);
-        Canvas.SetTop(PreviewWindow, p.Y - grab.Y);
-        KeepPreviewInside();
-    }
-
-    void OnPreviewDragEnd(object sender, MouseButtonEventArgs e)
-    {
-        previewDrag = null;
-        PreviewTitle.ReleaseMouseCapture();
-    }
-
-    void KeepPreviewInside()
-    {
-        double maxX = Math.Max(0, CanvasArea.ActualWidth - PreviewWindow.ActualWidth);
-        double maxY = Math.Max(0, CanvasArea.ActualHeight - PreviewWindow.ActualHeight);
-        double left = Canvas.GetLeft(PreviewWindow), top = Canvas.GetTop(PreviewWindow);
-        Canvas.SetLeft(PreviewWindow, Math.Clamp(double.IsNaN(left) ? maxX : left, 0, maxX));
-        Canvas.SetTop(PreviewWindow, Math.Clamp(double.IsNaN(top) ? 0 : top, 0, maxY));
-    }
-
-    void OnClosePreview(object sender, RoutedEventArgs e)
-    {
-        MenuPreview.IsChecked = false;
-        ApplyViewOptions();
+        if (IsLoaded) RefreshPreview();
     }
 
     void OnPreviewModeChanged(object sender, SelectionChangedEventArgs e)

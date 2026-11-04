@@ -134,11 +134,21 @@ public sealed class Editor
         _ => code,
     };
 
+    /// <summary>
+    /// Offsets from the centre stitch that a brush of <paramref name="size"/> covers: odd sizes are centred, even
+    /// sizes reach one stitch further right and down, so a size-N brush is always exactly N×N.
+    /// </summary>
+    public static (int Lo, int Hi) BrushReach(int size)
+    {
+        int lo = -((Math.Max(size, 1) - 1) / 2);
+        return (lo, lo + Math.Max(size, 1) - 1);
+    }
+
     public void Brush(byte[] buf, int cx, int cy, byte code, bool dither)
     {
-        int half = BrushSize / 2;
-        for (int dy = -half; dy <= half; dy++)
-            for (int dx = -half; dx <= half; dx++)
+        var (lo, hi) = BrushReach(BrushSize);
+        for (int dy = lo; dy <= hi; dy++)
+            for (int dx = lo; dx <= hi; dx++)
             {
                 int px = cx + dx, py = cy + dy;
                 Set(buf, px, py, dither ? DitherValue(Mod(px, Width), Mod(py, Height), code) : code);
@@ -201,42 +211,32 @@ public sealed class Editor
 
     // ---- whole-pattern operations ------------------------------------------------------
 
-    public void FloodFill(int sx, int sy, byte fill)
-    {
-        if (WrapAround) { sx = Mod(sx, Width); sy = Mod(sy, Height); }
-        if (sx < 0 || sx >= Width || sy < 0 || sy >= Height) return;
-        var cells = D.Cells;
-        byte target = cells[sy * Width + sx];
-        if (target == fill) return;
+    /// <summary>Pattern the fill tool uses instead of the drawing colour; null = fill with the drawing colour.</summary>
+    public PatternTile? FillTile { get; set; }
 
+    /// <summary>
+    /// Fills from (x, y) with the drawing colour or <see cref="FillTile"/>: the touching area of the same colour
+    /// (Tool.Fill) or every cell of that colour on the board (Tool.Replace). Returns the cells changed.
+    /// </summary>
+    public int FillAt(int x, int y, bool contiguous)
+    {
+        var region = TileFill.Region(D.Cells, Width, Height, x, y, contiguous, WrapAround);
+        Func<int, int, byte> source = FillTile is { } tile ? tile.At : (_, _) => ActiveCode;
+        if (!TileFill.WouldChange(D.Cells, Width, region, source)) return 0;
         PushUndo();
-        var stack = new Stack<int>();
-        stack.Push(sy * Width + sx);
-        cells[sy * Width + sx] = fill;
-        while (stack.Count > 0)
-        {
-            int i = stack.Pop(), cx = i % Width, cy = i / Width;
-            foreach (var (nx0, ny0) in new[] { (cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1) })
-            {
-                int nx = nx0, ny = ny0;
-                if (WrapAround) { nx = Mod(nx, Width); ny = Mod(ny, Height); }
-                else if (nx < 0 || nx >= Width || ny < 0 || ny >= Height) continue;
-                int n = ny * Width + nx;
-                if (cells[n] != target) continue;
-                cells[n] = fill;
-                stack.Push(n);
-            }
-        }
+        int changed = TileFill.Apply(D.Cells, Width, region, source);
         NotifyChanged();
+        return changed;
     }
 
-    public void ReplaceAll(byte from, byte to)
+    /// <summary>The selected block as a fill pattern (null without a selection).</summary>
+    public PatternTile? SelectionAsTile(string name)
     {
-        if (from == to) return;
-        PushUndo();
-        var c = D.Cells;
-        for (int i = 0; i < c.Length; i++) if (c[i] == from) c[i] = to;
-        NotifyChanged();
+        if (Selection is not { } s) return null;
+        var c = new byte[s.W * s.H];
+        for (int y = 0; y < s.H; y++)
+            for (int x = 0; x < s.W; x++) c[y * s.W + x] = Get(s.X + x, s.Y + y);
+        return new PatternTile(name, s.W, s.H, c);
     }
 
     public void Shift(int dx, int dy)

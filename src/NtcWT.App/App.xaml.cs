@@ -8,6 +8,9 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         DispatcherUnhandledException += OnUnhandled;
+        // Every window, including dialogs built in code, gets the dark title bar to match the theme.
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((sender, _) => Theme.UseDarkTitleBar((Window)sender)));
         // Errors off the UI thread end the program; all that can be done is to leave a record of them.
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
