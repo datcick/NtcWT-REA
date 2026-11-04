@@ -9,7 +9,7 @@ namespace NtcWT.App;
 public sealed class UsbWindow : Window
 {
     static readonly string[] PatternExts = [".md", ".wac", ".bmp", ".pcx"];
-    static string? lastFolder;
+    static string? lastFolder => AppSettings.Current.LastUsbFolder;
 
     readonly MainWindow main;
     readonly Editor editor;
@@ -155,7 +155,7 @@ public sealed class UsbWindow : Window
                 files.Items.Add(new FileRow(info.Name, $"{info.Length:N0} B", info.LastWriteTime.ToString("yyyy-MM-dd HH:mm"), f));
                 count++;
             }
-            lastFolder = path;
+            AppSettings.Current.LastUsbFolder = path; AppSettings.Current.Save();
             status.Text = $"{count} ไฟล์ลาย (.MD / .WAC / .BMP / .PCX) ใน {path}";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

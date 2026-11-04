@@ -1,6 +1,6 @@
 namespace NtcWT.Core;
 
-public sealed record ValidationIssue(string Code, string Message);
+public sealed record ValidationIssue(string Code, string Message, int? X = null, int? Y = null);
 
 public sealed class ValidationResult
 {
@@ -53,8 +53,11 @@ public static class Validator
             if (code > 15)
             {
                 if (!invalidFound)
+                {
+                    int ix = i % d.Width, iy = i / d.Width;
                     r.Errors.Add(new("ERR_INVALID_PIXEL",
-                        $"รหัสสีไม่ถูกต้อง ({code}) ที่ตำแหน่ง ({i % d.Width}, {i / d.Width}) ใช้ได้เฉพาะ 0..15"));
+                        $"รหัสสีไม่ถูกต้อง ({code}) ที่ตำแหน่ง ({ix}, {iy}) ใช้ได้เฉพาะ 0..15", ix, iy));
+                }
                 invalidFound = true;
             }
             else r.ColorUsage[code]++;
@@ -71,12 +74,15 @@ public static class Validator
                 {
                     if (cTable[b] != 0xff && MdCodec.RecolorTable[cTable[b]] == code) { bitIdx = b; break; }
                 }
+                int firstOcc = Array.IndexOf(d.Cells, code);
+                int? ox = firstOcc >= 0 ? firstOcc % d.Width : null;
+                int? oy = firstOcc >= 0 ? firstOcc / d.Width : null;
                 if (bitIdx < 0)
                 {
                     // The compiler turns any code without a c_table bit into MISS, including TUCK (8) and 0/11..15.
                     r.Warnings.Add(new("WARN_CODE_DROPPED",
                         $"สีรหัส {code} ({Palette.Codes[code].Name}, {r.ColorUsage[code]:N0} จุด) ใช้ใน Mode 1 ไม่ได้ จะกลายเป็น MISS ทั้งหมด" +
-                        (code == Palette.Tuck ? " — ใน Mode 1 การคล้องกำหนดที่ตาราง Feeder (T)" : "")));
+                        (code == Palette.Tuck ? " — ใน Mode 1 การคล้องกำหนดที่ตาราง Feeder (T)" : ""), ox, oy));
                     continue;
                 }
                 uint bit = 1u << bitIdx;
@@ -85,7 +91,7 @@ public static class Validator
                     if (((s.KnitMasks[f] | s.TuckMasks[f]) & bit) != 0) { active = true; break; }
                 if (!active)
                     r.Warnings.Add(new("WARN_ORPHAN_COLOR",
-                        $"สี {code} ({r.ColorUsage[code]} จุด) ไม่ได้เปิด KNIT/TUCK ในฟีดเดอร์ใดเลย จะกลายเป็น MISS ทั้งหมด"));
+                        $"สี {code} ({r.ColorUsage[code]} จุด) ไม่ได้เปิด KNIT/TUCK ในฟีดเดอร์ใดเลย จะกลายเป็น MISS ทั้งหมด", ox, oy));
             }
             for (int f = 0; f < feederCount && f < MdSettings.MaxFeeders; f++)
                 if (s.KnitMasks[f] == 0 && s.TuckMasks[f] == 0)
@@ -101,7 +107,7 @@ public static class Validator
                 if (run > maxFloat)
                 {
                     r.Warnings.Add(new("WARN_LONG_FLOAT",
-                        $"ด้ายลอยยาว {run} เข็มติดกันที่แถว {y} (x={x}) ควรแทรก TUCK กันด้ายเกี่ยว"));
+                        $"ด้ายลอยยาว {run} เข็มติดกันที่แถว {y} (x={x}) ควรแทรก TUCK กันด้ายเกี่ยว", x, y));
                     return r;
                 }
             }

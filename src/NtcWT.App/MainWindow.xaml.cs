@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using NtcWT.Core;
 using ValidationResult = NtcWT.Core.ValidationResult;
@@ -20,18 +21,29 @@ public partial class MainWindow : Window
     readonly Editor editor = new();
     readonly PatternCanvas canvas;
     readonly PreviewPane preview = new();
+    readonly RulerControl topRuler;
+    readonly RulerControl leftRuler;
+    readonly DispatcherTimer autoSaveTimer;
+
     CompiledPattern? compiled;
     string? compileError;
 
-    static readonly (Tool Tool, string Label, string Key)[] Tools =
+    static readonly (Tool Tool, string Icon, string Name, string Key, string FullName)[] Tools =
     [
-        (Tool.Pencil, "✏ ดินสอ", "B"), (Tool.Eraser, "⌫ ยางลบ", "E"),
-        (Tool.Line, "╱ เส้นตรง", "L"), (Tool.Fill, "▼ เทสี", "G"),
-        (Tool.Rect, "▭ สี่เหลี่ยม", "R"), (Tool.RectFill, "■ สี่เหลี่ยมทึบ", "Shift+R"),
-        (Tool.Ellipse, "◯ วงรี", "O"), (Tool.EllipseFill, "● วงรีทึบ", "Shift+O"),
-        (Tool.Diamond, "◆ ข้าวหลามตัด", "K"), (Tool.Dither, "▦ Dither", "D"),
-        (Tool.Select, "⬚ เลือกบล็อก", "M"), (Tool.Picker, "⊙ ดูดสี", "I"),
-        (Tool.Replace, "⇄ แทนที่สี", "A"), (Tool.Pan, "✋ เลื่อนจอ", "H / Space"),
+        (Tool.Pencil, "✏", "ดินสอ", "B", "✏ ดินสอ"),
+        (Tool.Eraser, "⌫", "ยางลบ", "E", "⌫ ยางลบ"),
+        (Tool.Line, "╱", "เส้นตรง", "L", "╱ เส้นตรง"),
+        (Tool.Fill, "▼", "เทสี", "G", "▼ เทสี"),
+        (Tool.Rect, "▭", "สี่เหลี่ยม", "R", "▭ สี่เหลี่ยม"),
+        (Tool.RectFill, "■", "ทึบ", "Shift+R", "■ สี่เหลี่ยมทึบ"),
+        (Tool.Ellipse, "◯", "วงรี", "O", "◯ วงรี"),
+        (Tool.EllipseFill, "●", "ทึบ", "Shift+O", "● วงรีทึบ"),
+        (Tool.Diamond, "◆", "ข้าวหลาม", "K", "◆ ข้าวหลามตัด"),
+        (Tool.Dither, "▦", "Dither", "D", "▦ Dither"),
+        (Tool.Select, "⬚", "เลือก", "M", "⬚ เลือกบล็อก"),
+        (Tool.Picker, "⊙", "ดูดสี", "I", "⊙ ดูดสี"),
+        (Tool.Replace, "⇄", "แทนที่", "A", "⇄ แทนที่สี"),
+        (Tool.Pan, "✋", "เลื่อนจอ", "H / Space", "✋ เลื่อนจอ"),
     ];
 
     const string PlaceHint = "คลิกจุดแรก → เลื่อน/ซูมได้อิสระ (ล้อเมาส์, Space+ลาก, ลูกศร, ชี้ขอบจอ) → คลิกจุดที่สอง • Shift = จัตุรัส/แนวตรง • Esc/คลิกขวา = ยกเลิก";
@@ -60,6 +72,18 @@ public partial class MainWindow : Window
 
         canvas = new PatternCanvas(editor);
         CanvasHost.Child = canvas;
+
+        topRuler = new RulerControl(canvas, RulerOrientation.Horizontal);
+        leftRuler = new RulerControl(canvas, RulerOrientation.Vertical);
+        TopRulerHost.Child = topRuler;
+        LeftRulerHost.Child = leftRuler;
+        canvas.ViewChanged += () =>
+        {
+            topRuler.InvalidateVisual();
+            leftRuler.InvalidateVisual();
+            StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
+        };
+
         PreviewHost.Child = preview;
         preview.SizeChanged += (_, _) => RefreshPreview();
 
@@ -73,6 +97,14 @@ public partial class MainWindow : Window
         canvas.ColorsPicked += UpdateSwatches;
         SwatchFg.MouseLeftButtonDown += (_, _) => SwapColors();
         SwatchBg.MouseLeftButtonDown += (_, _) => SwapColors();
+
+        // Autosave timer: every 50 seconds
+        autoSaveTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(AppSettings.Current.AutoSaveIntervalSeconds),
+        };
+        autoSaveTimer.Tick += OnAutoSaveTick;
+        autoSaveTimer.Start();
 
         Loaded += OnLoaded;
         Closing += OnClosing;
@@ -89,34 +121,115 @@ public partial class MainWindow : Window
     void OnLoaded(object sender, RoutedEventArgs e)
     {
         var args = Environment.GetCommandLineArgs();
-        if (args.Length > 1 && File.Exists(args[1])) OpenPath(args[1]);
+        if (args.Length > 1 && File.Exists(args[1]))
+        {
+            OpenPath(args[1]);
+        }
+        else if (AutoSaveManager.HasRecoveryFile(out var meta) && meta != null)
+        {
+            string when = meta.SavedAt.ToString("yyyy-MM-dd HH:mm:ss");
+            string orig = meta.OriginalFilePath != null ? Path.GetFileName(meta.OriginalFilePath) : meta.PatternName;
+            var r = MessageBox.Show(this,
+                $"พบงานที่บันทึกสำรองอัตโนมัติค้างอยู่จากการใช้งานก่อนหน้า:\n\n" +
+                $"• ลาย: {orig} ({meta.Width} × {meta.Height} เข็ม)\n" +
+                $"• บันทึกเมื่อ: {when}\n\n" +
+                $"ต้องการกู้งานที่สำรองไว้คืนหรือไม่?",
+                "กู้งานสำรองอัตโนมัติ (Autosave Recovery)",
+                MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+            if (r == MessageBoxResult.Yes)
+            {
+                var restored = AutoSaveManager.RestoreBackup();
+                if (restored != null)
+                {
+                    editor.ReplaceDocument(restored.Value.Doc, restored.Value.Meta.OriginalFilePath);
+                    editor.Dirty = true;
+                    AutoSaveManager.ClearBackup();
+                    Say($"กู้งานที่สำรองไว้คืนสำเร็จ: {orig}");
+                }
+                else
+                {
+                    LoadInitialSample();
+                }
+            }
+            else
+            {
+                AutoSaveManager.ClearBackup();
+                LoadInitialSample();
+            }
+        }
         else
         {
-            editor.LoadSample("jacquard-3c");
-            editor.Dirty = false;
+            LoadInitialSample();
         }
+
         Canvas.SetLeft(PreviewWindow, CanvasArea.ActualWidth - PreviewWindow.Width - 12);
         canvas.FitView();
+        ApplyViewOptions();
         Refresh();
         Say("พร้อมใช้งาน — คลิกซ้ายวาด • คลิกขวาดูดสีลบ • ล้อเมาส์ซูม • Space+ลาก หรือลูกศร เลื่อนจอ • F1 ดูปุ่มลัดทั้งหมด");
+    }
+
+    void LoadInitialSample()
+    {
+        editor.LoadSample("jacquard-3c");
+        editor.Dirty = false;
+    }
+
+    void OnAutoSaveTick(object? sender, EventArgs e)
+    {
+        if (editor.Dirty && editor.Width > 0 && editor.Height > 0)
+        {
+            AutoSaveManager.SaveBackup(editor.Doc, editor.FilePath);
+        }
     }
 
     // ---- building the panels -----------------------------------------------------------
 
     void BuildToolButtons()
     {
-        foreach (var (tool, label, key) in Tools)
+        foreach (var (tool, icon, name, key, fullName) in Tools)
         {
-            // Shortcut letter shown on the button itself, greyed on the right.
-            var keyText = new TextBlock { Text = key.Split(' ')[0].Replace("Shift+", "⇧"), Foreground = Brushes.Gray, FontSize = 10, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var keyText = new TextBlock
+            {
+                Text = key.Split(' ')[0].Replace("Shift+", "⇧"),
+                Foreground = Brushes.Gray,
+                FontSize = 10,
+                Margin = new Thickness(2, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
             DockPanel.SetDock(keyText, Dock.Right);
+
+            var iconText = new TextBlock
+            {
+                Text = icon,
+                FontWeight = FontWeights.Bold,
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 3, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            DockPanel.SetDock(iconText, Dock.Left);
+
+            var labelText = new TextBlock
+            {
+                Text = name,
+                TextTrimming = TextTrimming.None,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 11,
+            };
+
             var content = new DockPanel { LastChildFill = true };
             content.Children.Add(keyText);
-            content.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
+            content.Children.Add(iconText);
+            content.Children.Add(labelText);
+
             var b = new RadioButton
             {
-                Content = content, Style = (Style)FindResource("ToolButton"), HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                ToolTip = $"{label[2..]} ({key})\n{ToolHint(tool)}", IsChecked = tool == editor.Tool,
+                Content = content,
+                Style = (Style)FindResource("ToolButton"),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                ToolTip = $"{fullName} ({key})\n{ToolHint(tool)}",
+                IsChecked = tool == editor.Tool,
             };
             b.Checked += (_, _) => SelectTool(tool);
             toolButtons[tool] = b;
@@ -150,13 +263,18 @@ public partial class MainWindow : Window
         editor.ActiveCode = (byte)code;
         UpdateSwatches();
         canvas.RefreshPlacement();
-        Say($"สีวาด: รหัส {code} — {Palette.Codes[code].Name}");
+
+        var usable = Validator.UsableCodes(editor.Doc.Settings);
+        if (editor.Doc.Settings.Mode == 1 && !usable.Contains((byte)code))
+        {
+            Say($"⚠ คำเตือน: สีรหัส {code} ({Palette.Codes[code].Name}) จะกลายเป็น MISS ใน Mode 1 (ไม่มีบิตในตาราง Feeder)");
+        }
+        else
+        {
+            Say($"สีวาด: รหัส {code} — {Palette.Codes[code].Name}");
+        }
     }
 
-    /// <summary>
-    /// Digits that arrive as text instead of key presses (some keyboard layouts and input tools); a normal key
-    /// press is already handled in OnKey and marked handled, so this only catches the leftovers.
-    /// </summary>
     void OnTextInput(object sender, TextCompositionEventArgs e)
     {
         if (e.OriginalSource is TextBox || e.Text.Length != 1 || e.Text[0] is < '0' or > '9') return;
@@ -171,6 +289,8 @@ public partial class MainWindow : Window
         Say($"สลับสี: สีวาด {editor.ActiveCode} • สีลบ {editor.EraseCode}");
     }
 
+    void OnSwapColorsClick(object sender, RoutedEventArgs e) => SwapColors();
+
     static SolidColorBrush BrushFor(byte code)
     {
         var (r, g, b) = Palette.Rgb(code);
@@ -183,17 +303,20 @@ public partial class MainWindow : Window
         {
             byte code = info.Code;
             bool light = info.R * 0.3 + info.G * 0.59 + info.B * 0.11 > 150;
+
+            var txt = new TextBlock
+            {
+                Text = code.ToString(), FontSize = 10, FontWeight = FontWeights.Bold,
+                Foreground = light ? Brushes.Black : Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+
             var chip = new Border
             {
                 Width = 24, Height = 24, Margin = new Thickness(1), Background = BrushFor(code),
                 BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
                 ToolTip = $"รหัส {code}: {info.Name}\nคลิกซ้าย = สีวาด • คลิกขวา = สีลบ",
-                Child = new TextBlock
-                {
-                    Text = code.ToString(), FontSize = 10, FontWeight = FontWeights.Bold,
-                    Foreground = light ? Brushes.Black : Brushes.White,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                },
+                Child = txt,
             };
             chip.MouseLeftButtonDown += (_, _) => PickCodeKey(code);
             chip.MouseRightButtonDown += (_, _) => { editor.EraseCode = code; UpdateSwatches(); Say($"สีลบ: รหัส {code} — {info.Name}"); };
@@ -220,29 +343,55 @@ public partial class MainWindow : Window
     {
         SwatchFg.Background = BrushFor(editor.ActiveCode);
         SwatchBg.Background = BrushFor(editor.EraseCode);
+
+        var usable = Validator.UsableCodes(editor.Doc.Settings);
+        bool isMode1 = editor.Doc.Settings.Mode == 1;
+
         for (int i = 0; i < colorChips.Count; i++)
         {
             colorChips[i].BorderBrush = i == editor.ActiveCode ? Brushes.Yellow : i == editor.EraseCode ? Brushes.White : Brushes.Black;
             colorChips[i].BorderThickness = new Thickness(i == editor.ActiveCode || i == editor.EraseCode ? 2 : 1);
+
+            bool ok = !isMode1 || usable.Contains((byte)i);
+            colorChips[i].Opacity = ok ? 1.0 : 0.35;
+            if (!ok)
+            {
+                colorChips[i].ToolTip = $"รหัส {i}: {Palette.Codes[i].Name}\n⚠ ใน Mode 1 สีนี้จะกลายเป็น MISS (ลอยเข็ม) เพราะไม่มีบิตในตาราง Feeder\nคลิกซ้าย = สีวาด • คลิกขวา = สีลบ";
+            }
+            else
+            {
+                colorChips[i].ToolTip = $"รหัส {i}: {Palette.Codes[i].Name}\nคลิกซ้าย = สีวาด • คลิกขวา = สีลบ";
+            }
+        }
+
+        if (isMode1)
+        {
+            PaletteModeNote.Text = "⚠ Mode 1: สีที่จางจะกลายเป็น MISS (ลอยเข็ม)";
+            PaletteModeNote.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            PaletteModeNote.Text = "";
+            PaletteModeNote.Visibility = Visibility.Collapsed;
         }
     }
 
-    void Refresh()
+    public string GetDisplayFileName() =>
+        editor.FilePath != null ? Path.GetFileName(editor.FilePath) : editor.Doc.Settings.PatternName;
+
+    public void UpdateTitleAndInfo()
     {
-        canvas.Render();
-        UpdateSwatches();
-
         var s = editor.Doc.Settings;
-        if (editor.Width * editor.Height <= AutoCompileMaxCells) EnsureCompiled();
-
-        string name = editor.FilePath != null ? Path.GetFileName(editor.FilePath) : s.PatternName;
+        string name = GetDisplayFileName();
         Title = $"{(editor.Dirty ? "*" : "")}{name} — NtcWT Pattern Studio";
         StatusSize.Text = $"{editor.Width} × {editor.Height} เข็ม";
+        StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
         StatusFile.Text = compiled != null ? $".MD {compiled.FileBytes.Length:N0} bytes" : "(ยังไม่คอมไพล์)";
         RawRowsNote.Visibility = editor.Doc.RawRows ? Visibility.Visible : Visibility.Collapsed;
 
         var sb = new StringBuilder();
-        sb.AppendLine($"ชื่อ     {s.PatternName}");
+        sb.AppendLine($"ชื่อไฟล์ {name}");
+        sb.AppendLine($"ชื่อเครื่อง {s.PatternName}");
         sb.AppendLine($"ขนาด    {editor.Width} × {editor.Height}");
         sb.AppendLine($"Mode    {s.Mode}{(editor.Doc.RawRows ? " (แถวเครื่อง)" : "")}");
         sb.AppendLine($"Gauge   {s.Gauge}G");
@@ -255,7 +404,17 @@ public partial class MainWindow : Window
         }
         else if (compileError != null) sb.Append($"⚠ {compileError}");
         InfoText.Text = sb.ToString();
+    }
 
+    void Refresh()
+    {
+        canvas.Render();
+        topRuler.InvalidateVisual();
+        leftRuler.InvalidateVisual();
+        UpdateSwatches();
+
+        if (editor.Width * editor.Height <= AutoCompileMaxCells) EnsureCompiled();
+        UpdateTitleAndInfo();
         RefreshPreview();
     }
 
@@ -286,10 +445,80 @@ public partial class MainWindow : Window
             : $"พรีวิวต่อลาย {preview.Repeat}×{preview.Repeat}";
     }
 
-    // ---- files -----------------------------------------------------------------------------
+    // ---- Jump to location from Pre-flight ---------------------------------------------------
+
+    public void JumpTo(int x, int y)
+    {
+        canvas.CenterOn(x, y);
+        canvas.HighlightPoint(x, y);
+        StatusCoord.Text = $"X: {x}  Y: {y}";
+        Say($"กระโดดไปยังพิกัด X={x}, Y={y}");
+    }
+
+    // ---- files & Drag-and-Drop -------------------------------------------------------------
 
     const string OpenFilter = "ไฟล์ลายทั้งหมด|*.md;*.wac;*.bmp;*.pcx;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.tiff|" +
                               "ไฟล์เครื่องทอ (*.md;*.wac)|*.md;*.wac|รูปภาพ|*.bmp;*.pcx;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.tiff|ทุกไฟล์|*.*";
+
+    void OnWindowDragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+    }
+
+    void OnWindowDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            var files = (string[])e.Data.GetData(DataFormats.FileDrop);
+            if (files.Length > 0 && File.Exists(files[0]))
+            {
+                if (!ConfirmDiscard()) return;
+                OpenPath(files[0]);
+            }
+        }
+    }
+
+    void OnRecentFilesSubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        MenuRecentFiles.Items.Clear();
+        var recents = AppSettings.Current.RecentFiles;
+        if (recents.Count == 0)
+        {
+            MenuRecentFiles.Items.Add(new MenuItem { Header = "(ไม่มีประวัติไฟล์ล่าสุด)", IsEnabled = false });
+            return;
+        }
+
+        int index = 1;
+        foreach (var path in recents)
+        {
+            string p = path;
+            var item = new MenuItem
+            {
+                Header = $"_{index++}. {Path.GetFileName(p)}",
+                ToolTip = p,
+            };
+            item.Click += (_, _) =>
+            {
+                if (!File.Exists(p))
+                {
+                    MessageBox.Show(this, $"ไม่พบไฟล์ {p}", "เปิดไฟล์ไม่สำเร็จ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (!ConfirmDiscard()) return;
+                OpenPath(p);
+            };
+            MenuRecentFiles.Items.Add(item);
+        }
+
+        MenuRecentFiles.Items.Add(new Separator());
+        var clearItem = new MenuItem { Header = "ล้างประวัติไฟล์ล่าสุด" };
+        clearItem.Click += (_, _) => AppSettings.Current.ClearRecentFiles();
+        MenuRecentFiles.Items.Add(clearItem);
+    }
 
     bool ConfirmDiscard()
     {
@@ -319,6 +548,7 @@ public partial class MainWindow : Window
             {
                 var doc = PatternFile.Open(bytes);
                 editor.ReplaceDocument(doc, path);
+                AppSettings.Current.AddRecentFile(path);
                 Say(doc.RawRows
                     ? $"เปิด {Path.GetFileName(path)} แบบแถวเครื่อง {doc.Design.Width}×{doc.Design.Height} (ไฟล์นี้แปลงกลับเป็นลายออกแบบไม่ได้ครบ จึงเปิดแบบแถวเครื่องเพื่อไม่ให้ข้อมูลหาย)"
                     : $"เปิด {Path.GetFileName(path)}: {doc.Design.Width}×{doc.Design.Height}, Mode {doc.Settings.Mode}, {doc.Settings.FeederCount} Feeder");
@@ -326,14 +556,49 @@ public partial class MainWindow : Window
             else
             {
                 var s = editor.Doc.Settings.CloneForNewDesign();
-                // In Mode 1 only yarn colours with a c_table bit survive compiling, so map pictures onto those.
-                var allowed = Validator.UsableCodes(s);
-                var design = ext == ".pcx" ? ImageCodecs.DecodePcx(bytes, allowed) : DecodeImage(bytes, allowed);
+                // Determine original width and height
+                int origW = 0, origH = 0;
+                byte[] bgraBytes;
+
+                if (ext == ".pcx")
+                {
+                    var pcx = ImageCodecs.DecodePcx(bytes);
+                    origW = pcx.Width;
+                    origH = pcx.Height;
+                    bgraBytes = new byte[origW * origH * 4];
+                    for (int i = 0; i < pcx.Cells.Length; i++)
+                    {
+                        var (r, g, b) = Palette.Rgb(pcx.Cells[i]);
+                        bgraBytes[i * 4] = b;
+                        bgraBytes[i * 4 + 1] = g;
+                        bgraBytes[i * 4 + 2] = r;
+                        bgraBytes[i * 4 + 3] = 255;
+                    }
+                }
+                else
+                {
+                    using var ms = new MemoryStream(bytes);
+                    var frame = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+                    var bgra = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+                    origW = bgra.PixelWidth;
+                    origH = bgra.PixelHeight;
+                    bgraBytes = new byte[origW * origH * 4];
+                    bgra.CopyPixels(bgraBytes, origW * 4, 0);
+                }
+
+                // Show Import Options dialog (asking dimensions, scaling, and allowed palette codes)
+                var importDlg = new ImportImageDialog(path, origW, origH, s) { Owner = this };
+                if (importDlg.ShowDialog() != true) return;
+
+                byte[] scaledBgra = ImageCodecs.ResizeBgra(origW, origH, bgraBytes, importDlg.TargetW, importDlg.TargetH, importDlg.SmoothScaling);
+                var design = ImageCodecs.FromBgra(importDlg.TargetW, importDlg.TargetH, scaledBgra, importDlg.AllowedCodes);
+
                 s.PatternName = MdSettings.ToHeaderName(baseName + ".MD");
                 s.WacFormat = false;
                 editor.ReplaceDocument(new PatternDocument { Design = design, Settings = s }, null);
                 editor.Dirty = true;
-                Say($"นำเข้ารูป {Path.GetFileName(path)}: {design.Width}×{design.Height} (แปลงเป็นสี NTC ที่ใกล้ที่สุด)");
+                AppSettings.Current.AddRecentFile(path);
+                Say($"นำเข้ารูป {Path.GetFileName(path)}: {design.Width}×{design.Height} เข็ม ({importDlg.AllowedCodes.Count} สี)");
             }
             canvas.FitView();
             Refresh();
@@ -344,24 +609,27 @@ public partial class MainWindow : Window
         }
     }
 
-    static Design DecodeImage(byte[] bytes, IReadOnlyCollection<byte> allowed)
-    {
-        using var ms = new MemoryStream(bytes);
-        var frame = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
-        var bgra = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-        int w = bgra.PixelWidth, h = bgra.PixelHeight;
-        var px = new byte[w * h * 4];
-        bgra.CopyPixels(px, w * 4, 0);
-        return ImageCodecs.FromBgra(w, h, px, allowed);
-    }
-
     void OnSave(object? sender, RoutedEventArgs? e) => Save(editor.FilePath);
     void OnSaveAs(object? sender, RoutedEventArgs? e) => Save(null);
 
-    /// <summary>Saves .MD/.WAC after the pre-flight check. Returns false if cancelled or failed.</summary>
+    public void OnEditHeaderNameQuick(object sender, RoutedEventArgs e)
+    {
+        var s = editor.Doc.Settings;
+        var dlg = new HeaderNameDialog(s.PatternName, GetDisplayFileName()) { Owner = this };
+        if (dlg.ShowDialog() == true)
+        {
+            s.PatternName = dlg.HeaderName;
+            editor.NotifyChanged();
+            UpdateTitleAndInfo();
+            Say($"เปลี่ยนชื่อในเครื่องทอเป็น {s.PatternName}");
+        }
+    }
+
+    /// <summary>Saves .MD/.WAC after pre-flight check and header name verification. Returns false if cancelled or failed.</summary>
     public bool Save(string? path, bool askOnWarnings = true)
     {
-        if (path == null || !(path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".wac", StringComparison.OrdinalIgnoreCase)))
+        bool isNew = path == null || !(path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".wac", StringComparison.OrdinalIgnoreCase));
+        if (isNew)
         {
             var dlg = new SaveFileDialog
             {
@@ -372,8 +640,15 @@ public partial class MainWindow : Window
             if (editor.FilePath != null) dlg.InitialDirectory = Path.GetDirectoryName(editor.FilePath);
             if (dlg.ShowDialog(this) != true) return false;
             path = dlg.FileName;
+
+            // Prompt user for header name on Save As / first save
+            string defaultHeader = MdSettings.ToHeaderName(Path.GetFileName(path));
+            var nameDlg = new HeaderNameDialog(editor.Doc.Settings.PatternName.Length > 0 ? editor.Doc.Settings.PatternName : defaultHeader, Path.GetFileName(path)) { Owner = this };
+            if (nameDlg.ShowDialog() != true) return false;
+            editor.Doc.Settings.PatternName = nameDlg.HeaderName;
         }
-        return SaveMachineFile(path, askOnWarnings);
+
+        return SaveMachineFile(path!, askOnWarnings);
     }
 
     /// <summary>
@@ -386,14 +661,15 @@ public partial class MainWindow : Window
         var doc = editor.Doc;
         var s = doc.Settings.Clone();
         s.WacFormat = path.EndsWith(".wac", StringComparison.OrdinalIgnoreCase);
-        string nameNote = "";
-        // The header name is independent of the file name (BC.MD stores "1C.MD"), so an opened file keeps its own;
-        // only a pattern that has never been saved takes the file name, cut down to what the header can hold.
-        if (editor.FilePath == null)
+
+        // Keep pattern name uppercase ASCII fitting header
+        if (string.IsNullOrWhiteSpace(s.PatternName))
         {
             s.PatternName = MdSettings.ToHeaderName(Path.GetFileName(path));
-            if (s.PatternName != Path.GetFileName(path).ToUpperInvariant()) nameNote = $" • ชื่อในเครื่องทอ: {s.PatternName}";
         }
+
+        string nameNote = $" • ชื่อในเครื่องทอ: {s.PatternName}";
+
         // An edited file gets today's date; an unchanged one keeps its original header bytes.
         if (editor.Dirty && s.RawDate8 != null) s.StampToday();
 
@@ -407,6 +683,8 @@ public partial class MainWindow : Window
                 editor.FilePath = path;
                 editor.Dirty = false;
                 compiled = result;
+                AppSettings.Current.AddRecentFile(path);
+                AutoSaveManager.ClearBackup();
                 Refresh();
             }
             Say($"{(asCopy ? "บันทึกสำเนา" : "บันทึก")} {Path.GetFileName(path)} แล้ว ({result.FileBytes.Length:N0} bytes, " +
@@ -420,10 +698,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Writes to a temporary file next to the target, forces it out of the write cache, checks it reads back and
-    /// decodes, and only then replaces the target. A pulled USB stick or full disk leaves the old file intact.
-    /// </summary>
     static void WriteVerified(string path, byte[] bytes)
     {
         string tmp = path + ".tmp";
@@ -449,7 +723,6 @@ public partial class MainWindow : Window
     {
         var s = editor.Doc.Settings;
         if (!editor.Doc.RawRows) return Validator.Validate(editor.D, s);
-        // Raw machine rows are written as-is: feeder masks and needle seams don't apply.
         var raw = s.Clone();
         raw.Mode = 3;
         raw.Needles = 0;
@@ -461,34 +734,16 @@ public partial class MainWindow : Window
         var r = Validate();
         if (r.IsValid && (r.Warnings.Count == 0 || !askOnWarnings)) return true;
 
-        var sb = new StringBuilder();
-        foreach (var i in r.Errors) sb.AppendLine($"✗ {i.Message}");
-        foreach (var w in r.Warnings) sb.AppendLine($"⚠ {w.Message}");
-        if (!r.IsValid)
-        {
-            sb.Insert(0, "พบข้อผิดพลาดที่อาจทำให้เครื่องถักผิด:\n\n");
-            sb.AppendLine("\nต้องการบันทึกต่อทั้งที่มีข้อผิดพลาดหรือไม่? (ไม่แนะนำ)");
-            return MessageBox.Show(this, sb.ToString(), "ตรวจสอบก่อนส่งเครื่อง", MessageBoxButton.YesNo, MessageBoxImage.Error,
-                MessageBoxResult.No) == MessageBoxResult.Yes;
-        }
-        sb.Insert(0, "คำเตือนจากการตรวจสอบ:\n\n");
-        sb.AppendLine("\nบันทึกต่อหรือไม่?");
-        return MessageBox.Show(this, sb.ToString(), "ตรวจสอบก่อนส่งเครื่อง", MessageBoxButton.OKCancel, MessageBoxImage.Warning)
-            == MessageBoxResult.OK;
+        var win = new PreflightWindow(this, editor, r, isSaveConfirmation: true);
+        win.ShowDialog();
+        return win.ProceedWithSave;
     }
 
     void OnValidate(object? sender, RoutedEventArgs? e)
     {
         var r = Validate();
-        var sb = new StringBuilder();
-        if (r.IsValid && r.Warnings.Count == 0) sb.AppendLine("✔ ผ่านการตรวจสอบทั้งหมด พร้อมส่งเครื่อง");
-        foreach (var i in r.Errors) sb.AppendLine($"✗ {i.Message}");
-        foreach (var w in r.Warnings) sb.AppendLine($"⚠ {w.Message}");
-        sb.AppendLine("\nสีที่ใช้:");
-        for (int c = 0; c < 16; c++)
-            if (r.ColorUsage[c] > 0) sb.AppendLine($"   รหัส {c,2} {Palette.Codes[c].Name,-24} {r.ColorUsage[c],10:N0} จุด");
-        MessageBox.Show(this, sb.ToString(), "ตรวจสอบก่อนส่งเครื่อง (Pre-flight)", MessageBoxButton.OK,
-            !r.IsValid ? MessageBoxImage.Error : r.Warnings.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+        var win = new PreflightWindow(this, editor, r, isSaveConfirmation: false);
+        win.ShowDialog();
     }
 
     void OnExport(object sender, RoutedEventArgs e)
@@ -580,7 +835,13 @@ public partial class MainWindow : Window
 
     void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (!ConfirmDiscard()) e.Cancel = true;
+        if (!ConfirmDiscard())
+        {
+            e.Cancel = true;
+            return;
+        }
+        autoSaveTimer.Stop();
+        AutoSaveManager.ClearBackup();
     }
 
     void OnExit(object sender, RoutedEventArgs e) => Close();
@@ -638,10 +899,29 @@ public partial class MainWindow : Window
         Say("ล้างกระดานแล้ว");
     }
 
-    void OnZoomIn(object? sender, RoutedEventArgs? e) { canvas.SetZoom(canvas.Zoom + Math.Max(1, canvas.Zoom / 4)); Say($"ซูม {canvas.Zoom} px/เข็ม"); }
-    void OnZoomOut(object? sender, RoutedEventArgs? e) { canvas.SetZoom(canvas.Zoom - Math.Max(1, canvas.Zoom / 4)); Say($"ซูม {canvas.Zoom} px/เข็ม"); }
-    void OnFit(object? sender, RoutedEventArgs? e) => canvas.FitView();
+    void OnZoomIn(object? sender, RoutedEventArgs? e)
+    {
+        canvas.SetZoom(canvas.Zoom + Math.Max(1, canvas.Zoom / 4));
+        StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
+        Say($"ซูม {canvas.Zoom} px/เข็ม");
+    }
+
+    void OnZoomOut(object? sender, RoutedEventArgs? e)
+    {
+        canvas.SetZoom(canvas.Zoom - Math.Max(1, canvas.Zoom / 4));
+        StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
+        Say($"ซูม {canvas.Zoom} px/เข็ม");
+    }
+
+    void OnFit(object? sender, RoutedEventArgs? e)
+    {
+        canvas.FitView();
+        StatusZoom.Text = $"ซูม: {canvas.Zoom} px ({canvas.Zoom * 100 / 12}%)";
+    }
+
     void OnCenter(object sender, RoutedEventArgs e) => canvas.CenterView();
+
+    void OnRulerCornerClick(object sender, MouseButtonEventArgs e) => OnFit(null, null);
 
     void OnViewOption(object sender, RoutedEventArgs e)
     {
@@ -663,7 +943,18 @@ public partial class MainWindow : Window
         canvas.Surround = MenuSurround.IsChecked;
         canvas.DimSurround = MenuDim.IsChecked;
         PreviewWindow.Visibility = MenuPreview.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+
+        bool showRulers = MenuRuler.IsChecked;
+        TopRulerHost.Visibility = showRulers ? Visibility.Visible : Visibility.Collapsed;
+        LeftRulerHost.Visibility = showRulers ? Visibility.Visible : Visibility.Collapsed;
+        RulerCorner.Visibility = showRulers ? Visibility.Visible : Visibility.Collapsed;
+
+        AppSettings.Current.ShowRulers = showRulers;
+        AppSettings.Current.Save();
+
         canvas.Render();
+        topRuler.InvalidateVisual();
+        leftRuler.InvalidateVisual();
         RefreshPreview();
     }
 
@@ -683,6 +974,7 @@ public partial class MainWindow : Window
             compiled = null;
             editor.NotifyChanged();
             canvas.CenterView();
+            Refresh();
         }
     }
 
@@ -693,13 +985,14 @@ public partial class MainWindow : Window
         {
             compiled = null;
             editor.NotifyChanged();
+            Refresh();
         }
     }
 
     void OnShortcuts(object sender, RoutedEventArgs e)
     {
         var sb = new StringBuilder("เครื่องมือ\n");
-        foreach (var (_, label, key) in Tools) sb.AppendLine($"   {key,-10} {label[2..]}");
+        foreach (var (_, _, _, key, fullName) in Tools) sb.AppendLine($"   {key,-10} {fullName[2..]}");
         sb.AppendLine("\nวาดรูปทรง (เส้นตรง สี่เหลี่ยม วงรี ข้าวหลามตัด เลือกบล็อก)");
         sb.AppendLine("   คลิกจุดแรก → เลื่อน/ซูมได้อิสระ → คลิกจุดที่สองเพื่อวาด");
         sb.AppendLine("   Shift        จัตุรัส / วงกลม / เส้นแนวตรง-45°");
@@ -744,7 +1037,7 @@ public partial class MainWindow : Window
                 case Key.S when shift: OnSaveAs(null, null); break;
                 case Key.S: OnSave(null, null); break;
                 case Key.Z when shift: OnRedo(null, null); break;
-                case Key.Z when canvas.CancelPlacement(): break; // first Ctrl+Z drops an unfinished shape
+                case Key.Z when canvas.CancelPlacement(): break;
                 case Key.Z: OnUndo(null, null); break;
                 case Key.Y: OnRedo(null, null); break;
                 case Key.C: OnCopy(null, null); break;
@@ -766,7 +1059,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Arrow keys pan the view (Shift = 10× faster); this works while a shape is being placed.
         int pan = shift ? 10 : 1;
         switch (e.Key)
         {

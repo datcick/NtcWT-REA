@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using NtcWT.Core;
 
@@ -132,13 +133,230 @@ public sealed class ListDialog : Window
     }
 }
 
-/// <summary>Machine parameters, laid out like NtcMach's MacChild settings window.</summary>
+/// <summary>Dialog to view and edit the 11-byte ASCII header name shown on the knitting machine.</summary>
+public sealed class HeaderNameDialog : Window
+{
+    public string HeaderName { get; private set; } = "";
+
+    public HeaderNameDialog(string currentName, string fileName)
+    {
+        Ui.Dialog(this, "ชื่อลายในเครื่องทอ (Header Name)", 430);
+        var txtName = new TextBox
+        {
+            Text = currentName,
+            MaxLength = 11,
+            CharacterCasing = CharacterCasing.Upper,
+            FontSize = 13,
+            FontWeight = FontWeights.Bold,
+            Margin = new Thickness(0, 4, 0, 4),
+        };
+        var txtFile = new TextBlock
+        {
+            Text = fileName,
+            Foreground = Brushes.DimGray,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var note = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.DarkSlateGray,
+            FontSize = 11,
+            Margin = new Thickness(4, 6, 4, 6),
+            Text = "เครื่องทอ PaiLung จะแสดงชื่อนี้บนหน้าจอด้านหน้าเครื่อง (ไม่ใช่ชื่อไฟล์บน USB)\n" +
+                   "จำกัดเฉพาะตัวอักษรภาษาอังกฤษและตัวเลข สูงสุด 11 ตัวอักษร เช่น PATTERN.MD",
+        };
+
+        Content = new StackPanel
+        {
+            Margin = new Thickness(10),
+            Children =
+            {
+                Ui.Form(
+                    ("ชื่อไฟล์บนดิสก์:", txtFile),
+                    ("ชื่อในเครื่องทอ (≤ 11 ตัว):", txtName)),
+                note,
+                Ui.Buttons(this, () =>
+                {
+                    string n = txtName.Text.Trim();
+                    if (string.IsNullOrEmpty(n)) n = "PATTERN.MD";
+                    if (n.Any(c => c > 0x7e || c < 0x20))
+                    {
+                        MessageBox.Show(this, "ชื่อลายต้องเป็นตัวอักษรภาษาอังกฤษ/ตัวเลขเท่านั้น (เครื่องอ่านภาษาไทยไม่ได้)", "ค่าไม่ถูกต้อง");
+                        return false;
+                    }
+                    HeaderName = MdSettings.ToHeaderName(n);
+                    return true;
+                }, "บันทึกชื่อ"),
+            },
+        };
+        Loaded += (_, _) => { txtName.Focus(); txtName.SelectAll(); };
+    }
+}
+
+/// <summary>Options for importing external images (asking dimensions, scaling mode, and allowed palette codes).</summary>
+public sealed class ImportImageDialog : Window
+{
+    public int TargetW { get; private set; }
+    public int TargetH { get; private set; }
+    public bool SmoothScaling { get; private set; }
+    public List<byte> AllowedCodes { get; } = [];
+
+    public ImportImageDialog(string imagePath, int origW, int origH, MdSettings settings)
+    {
+        Ui.Dialog(this, "นำเข้ารูปภาพ (Import Image)", 490);
+        string fileName = System.IO.Path.GetFileName(imagePath);
+
+        int initW = origW;
+        if (settings.Needles > 0 && initW > settings.Needles) initW = settings.Needles;
+        int initH = Math.Max(1, (int)Math.Round((double)initW * origH / origW));
+
+        var txtW = new TextBox { Text = initW.ToString(), Width = 80 };
+        var txtH = new TextBox { Text = initH.ToString(), Width = 80 };
+        var chkAspect = new CheckBox { Content = "คงอัตราส่วนเดิม", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        var chkSmooth = new CheckBox { Content = "เกลี่ยภาพเรียบเนียน (Bilinear) — เหมาะกับภาพถ่าย/ภาพวาดทั่วไป", IsChecked = true, Margin = new Thickness(0, 4, 0, 4) };
+
+        bool updating = false;
+        txtW.TextChanged += (_, _) =>
+        {
+            if (updating || chkAspect.IsChecked != true) return;
+            if (int.TryParse(txtW.Text.Trim(), out int w) && w > 0)
+            {
+                updating = true;
+                txtH.Text = Math.Max(1, (int)Math.Round((double)w * origH / origW)).ToString();
+                updating = false;
+            }
+        };
+        txtH.TextChanged += (_, _) =>
+        {
+            if (updating || chkAspect.IsChecked != true) return;
+            if (int.TryParse(txtH.Text.Trim(), out int h) && h > 0)
+            {
+                updating = true;
+                txtW.Text = Math.Max(1, (int)Math.Round((double)h * origW / origH)).ToString();
+                updating = false;
+            }
+        };
+
+        var btnFitNeedles = new Button
+        {
+            Content = $"พอดีจำนวนเข็มเครื่อง ({settings.Needles} เข็ม)",
+            Margin = new Thickness(0, 4, 0, 4),
+            Padding = new Thickness(6, 2, 6, 2),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        btnFitNeedles.Click += (_, _) =>
+        {
+            if (settings.Needles > 0) txtW.Text = settings.Needles.ToString();
+        };
+
+        var usableInMode = Validator.UsableCodes(settings);
+        var colorBoxes = new CheckBox[16];
+        var colorGrid = new UniformGrid { Columns = 4, Margin = new Thickness(2) };
+
+        for (int c = 0; c < 16; c++)
+        {
+            byte code = (byte)c;
+            var (r, g, b) = Palette.Rgb(code);
+            var swatch = new Border { Width = 14, Height = 14, Background = new SolidColorBrush(Color.FromRgb(r, g, b)), BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 4, 0) };
+            var panel = new StackPanel { Orientation = Orientation.Horizontal, Children = { swatch, new TextBlock { Text = $"{code}: {Palette.Codes[code].Short}" } } };
+
+            bool isChecked = settings.Mode == 1 ? usableInMode.Contains(code) : true;
+            var cb = new CheckBox { Content = panel, IsChecked = isChecked, Margin = new Thickness(2, 3, 2, 3) };
+            if (settings.Mode == 1 && !usableInMode.Contains(code))
+            {
+                cb.ToolTip = $"รหัส {code} ({Palette.Codes[code].Name})\n⚠ ใน Mode 1 สีนี้จะกลายเป็น MISS (ลอยเข็ม)";
+                cb.Opacity = 0.55;
+            }
+            colorBoxes[c] = cb;
+            colorGrid.Children.Add(cb);
+        }
+
+        var btnAllColors = new Button { Content = "ทุกสี (16)", Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(6, 2, 6, 2) };
+        btnAllColors.Click += (_, _) => { foreach (var cb in colorBoxes) cb.IsChecked = true; };
+
+        var btnMode1Colors = new Button { Content = "เฉพาะสี Mode 1", Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(6, 2, 6, 2) };
+        btnMode1Colors.Click += (_, _) =>
+        {
+            for (int c = 0; c < 16; c++) colorBoxes[c].IsChecked = usableInMode.Contains((byte)c);
+        };
+
+        var btnMono = new Button { Content = "ขาว-ดำ (2 สี)", Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(6, 2, 6, 2) };
+        btnMono.Click += (_, _) =>
+        {
+            for (int c = 0; c < 16; c++) colorBoxes[c].IsChecked = c == 0 || c == 1;
+        };
+
+        var colorActions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6), Children = { btnAllColors, btnMode1Colors, btnMono } };
+
+        var sizeGroup = new GroupBox
+        {
+            Header = "ขนาดลาย (เข็ม × แถว)",
+            Margin = new Thickness(0, 4, 0, 6),
+            Content = new StackPanel
+            {
+                Margin = new Thickness(6),
+                Children =
+                {
+                    new TextBlock { Text = $"ขนาดภาพต้นฉบับ: {origW} × {origH} พิกเซล", Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 6) },
+                    new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = "กว้าง: ", VerticalAlignment = VerticalAlignment.Center }, txtW, new TextBlock { Text = "  สูง: ", VerticalAlignment = VerticalAlignment.Center }, txtH, chkAspect } },
+                    btnFitNeedles,
+                    chkSmooth,
+                },
+            },
+        };
+
+        var colorGroup = new GroupBox
+        {
+            Header = "สี NTC ที่อนุญาตให้ใช้",
+            Margin = new Thickness(0, 0, 0, 6),
+            Content = new StackPanel
+            {
+                Margin = new Thickness(6),
+                Children = { colorActions, colorGrid },
+            },
+        };
+
+        Content = new StackPanel
+        {
+            Margin = new Thickness(10),
+            Children =
+            {
+                new TextBlock { Text = $"นำเข้ารูป: {fileName}", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) },
+                sizeGroup,
+                colorGroup,
+                Ui.Buttons(this, () =>
+                {
+                    if (!Ui.ReadInt(txtW.Text, 1, 16384, "ความกว้าง", out int w) ||
+                        !Ui.ReadInt(txtH.Text, 1, 65535, "ความสูง", out int h)) return false;
+
+                    AllowedCodes.Clear();
+                    for (byte c = 0; c < 16; c++)
+                        if (colorBoxes[c].IsChecked == true) AllowedCodes.Add(c);
+
+                    if (AllowedCodes.Count == 0)
+                    {
+                        MessageBox.Show(this, "ต้องเลือกอย่างน้อย 1 สี", "ไม่มีสีที่เลือก", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return false;
+                    }
+
+                    TargetW = w;
+                    TargetH = h;
+                    SmoothScaling = chkSmooth.IsChecked == true;
+                    return true;
+                }, "นำเข้าลาย"),
+            },
+        };
+    }
+}
+
+/// <summary>Machine parameters, cleanly divided into Pattern Info and Knitting Machine Settings.</summary>
 public sealed class MachineWindow : Window
 {
     public MachineWindow(Editor editor)
     {
-        Ui.Dialog(this, "ตั้งค่าเครื่องทอ", 460);
+        Ui.Dialog(this, "ตั้งค่าเครื่องทอ (Machine Settings)", 500);
         var s = editor.Doc.Settings;
+        int initialMode = s.Mode;
 
         var preset = new ComboBox();
         preset.Items.Add("— เลือกค่าสำเร็จรูป —");
@@ -157,6 +375,44 @@ public sealed class MachineWindow : Window
         var width = new TextBox { Text = editor.Width.ToString() };
         var height = new TextBox { Text = editor.Height.ToString() };
 
+        var note = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 11,
+            Margin = new Thickness(6, 6, 6, 6),
+        };
+
+        void UpdateModeNote()
+        {
+            int currentMode = mode.SelectedIndex + 1;
+            bool changed = currentMode != initialMode;
+
+            string explanation = currentMode switch
+            {
+                1 => "ℹ Mode 1 (Jacquard): แต่ละแถวที่วาดจะขยายเป็น 1 แถวต่อ Feeder ตามตาราง Feeder (F3)\n" +
+                     "• สีที่ไม่มีบิตในตาราง Feeder จะกลายเป็น MISS ทั้งหมด\n" +
+                     $"• ความสูงในเครื่อง = แถวที่วาด × จำนวน Feeder ({feeders.Text} แถวต่อรอบ)",
+                2 => "ℹ Mode 2 (Direct): 1 แถวที่วาด = 1 แถวของเครื่องโดยตรง (ไม่ขยายตาม Feeder)\n" +
+                     "• ลายหน้าผ้าและแถว TUCK สลับตรงตามที่วาดในกระดาน",
+                _ => "ℹ Mode 3 (SLV / พิเศษ): 1 แถวที่วาด = 1 แถวของเครื่อง รองรับฟังก์ชัน SLV และคำสั่งวนซ้ำ",
+            };
+
+            if (changed)
+            {
+                note.Text = $"⚠ โหมดเปลี่ยนจาก Mode {initialMode} → Mode {currentMode}! ความหมายของแถวในไฟล์จะเปลี่ยนไป\n\n{explanation}";
+                note.Foreground = new SolidColorBrush(Color.FromRgb(0xB0, 0x30, 0x00));
+            }
+            else
+            {
+                note.Text = explanation;
+                note.Foreground = Brushes.DarkSlateGray;
+            }
+        }
+
+        mode.SelectionChanged += (_, _) => UpdateModeNote();
+        feeders.TextChanged += (_, _) => UpdateModeNote();
+        UpdateModeNote();
+
         preset.SelectionChanged += (_, _) =>
         {
             if (preset.SelectedIndex <= 0) return;
@@ -168,14 +424,42 @@ public sealed class MachineWindow : Window
             fourWay.SelectedIndex = p.ThreeFourWay == 2 ? 1 : 0;
             slv.IsChecked = p.SlvEnabled;
             slvValue.Text = p.SlvValue.ToString();
+            UpdateModeNote();
         };
 
-        var note = new TextBlock
+        var patternGroup = new GroupBox
         {
-            TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, FontSize = 11, Margin = new Thickness(4, 6, 4, 0),
-            Text = editor.Doc.RawRows
-                ? "ไฟล์นี้เปิดแบบแถวเครื่อง: ความสูง = จำนวนแถวที่เครื่องถักจริง"
-                : "Mode 1: แต่ละแถวที่วาดจะถูกขยายเป็น 1 แถวต่อ Feeder ตามตาราง KNIT/TUCK (F3)",
+            Header = "ข้อมูลลาย (Pattern)",
+            Margin = new Thickness(0, 0, 0, 6),
+            Content = Ui.Form(
+                ("ชื่อลายในเครื่อง (≤ 11 ตัว):", name),
+                ("ความกว้างลาย (เข็ม):", width),
+                ("ความสูงลาย (แถว):", height)),
+        };
+
+        var machineGroup = new GroupBox
+        {
+            Header = "การตั้งค่าเครื่องทอ (Knitting Machine Settings)",
+            Margin = new Thickness(0, 0, 0, 6),
+            Content = Ui.Form(
+                ("ค่าสำเร็จรูป:", preset),
+                ("โหมดคอมไพล์:", mode),
+                ("Gauge (G):", gauge),
+                ("จำนวนเข็ม (Needles):", needles),
+                ("จำนวน Feeder (1..24):", feeders),
+                ("Knit Tran:", knitTran),
+                ("กลุ่ม Feeder ขอบ:", fourWay),
+                ("SLV:", new StackPanel { Orientation = Orientation.Horizontal, Children = { slv, slvValue } })),
+        };
+
+        var noteBorder = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xEE)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0xD0, 0xD0, 0xC0)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(2),
+            Margin = new Thickness(0, 0, 0, 4),
+            Child = note,
         };
 
         Content = new StackPanel
@@ -183,19 +467,9 @@ public sealed class MachineWindow : Window
             Margin = new Thickness(8),
             Children =
             {
-                Ui.Form(
-                    ("ค่าสำเร็จรูป:", preset),
-                    ("ชื่อลาย (≤ 11 ตัว):", name),
-                    ("โหมดคอมไพล์:", mode),
-                    ("Gauge (G):", gauge),
-                    ("จำนวนเข็ม (Needles):", needles),
-                    ("จำนวน Feeder (1..24):", feeders),
-                    ("Knit Tran:", knitTran),
-                    ("กลุ่ม Feeder ขอบ:", fourWay),
-                    ("SLV:", new StackPanel { Orientation = Orientation.Horizontal, Children = { slv, slvValue } }),
-                    ("ความกว้างลาย (เข็ม):", width),
-                    ("ความสูงลาย (แถว):", height)),
-                note,
+                patternGroup,
+                machineGroup,
+                noteBorder,
                 Ui.Buttons(this, () =>
                 {
                     if (!Ui.ReadInt(gauge.Text, 0, 99, "Gauge", out int g) ||
@@ -252,7 +526,6 @@ public sealed class FeederWindow : Window
         for (int b = 0; b < bits; b++)
         {
             byte code = cTable[b] != 0xff ? MdCodec.RecolorTable[cTable[b]] : (byte)0;
-            // A zero entry (files saved without a c_table) maps to no yarn: label it by bit number instead of "C0".
             bool mapped = cTable[b] != 0 && code < 16;
             var head = new Border
             {

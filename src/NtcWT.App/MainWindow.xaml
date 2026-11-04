@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="NtcWT Pattern Studio" Width="1360" Height="860" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen" Style="{StaticResource ClassicWindow}"
-        UseLayoutRounding="True" SnapsToDevicePixels="True">
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        AllowDrop="True" Drop="OnWindowDrop" DragOver="OnWindowDragOver">
     <Window.Resources>
         <Style TargetType="Separator" x:Key="VSep">
             <Setter Property="Width" Value="2" />
@@ -17,6 +18,7 @@
             <MenuItem Header="_ไฟล์">
                 <MenuItem Header="ลายใหม่..." InputGestureText="Ctrl+N" Click="OnNew" />
                 <MenuItem Header="เปิดไฟล์..." InputGestureText="Ctrl+O" Click="OnOpen" />
+                <MenuItem x:Name="MenuRecentFiles" Header="ไฟล์ล่าสุด" SubmenuOpened="OnRecentFilesSubmenuOpened" />
                 <MenuItem Header="ลายตัวอย่าง..." Click="OnSamples" />
                 <Separator />
                 <MenuItem Header="บันทึก" InputGestureText="Ctrl+S" Click="OnSave" />
@@ -55,6 +57,7 @@
                 <MenuItem Header="พอดีหน้าจอ" InputGestureText="0" Click="OnFit" />
                 <MenuItem Header="จัดกึ่งกลาง" Click="OnCenter" />
                 <Separator />
+                <MenuItem x:Name="MenuRuler" Header="ไม้บรรทัดเข็ม/แถว" IsCheckable="True" IsChecked="True" Click="OnViewOption" />
                 <MenuItem x:Name="MenuGrid" Header="เส้นตาราง" IsCheckable="True" IsChecked="True" Click="OnViewOption" />
                 <MenuItem x:Name="MenuSurround" Header="แสดงลายต่อรอบ 4 ทิศ" IsCheckable="True" IsChecked="True" Click="OnViewOption" />
                 <MenuItem x:Name="MenuDim" Header="หรี่ลายรอบนอก" IsCheckable="True" IsChecked="True" Click="OnViewOption" />
@@ -71,41 +74,49 @@
             </MenuItem>
         </Menu>
 
-        <!-- Toolbar -->
-        <Border DockPanel.Dock="Top" BorderBrush="#808080" BorderThickness="0,1,0,1" Padding="3">
-            <DockPanel LastChildFill="False">
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                    <Button Content="📄 ใหม่" Click="OnNew" ToolTip="ลายใหม่ (Ctrl+N)" />
-                    <Button Content="📂 เปิด" Click="OnOpen" ToolTip="เปิด .MD / .WAC / .BMP / .PCX / .PNG (Ctrl+O)" Margin="2,0" />
-                    <Button Content="💾 บันทึก .MD" Click="OnSave" ToolTip="บันทึกไฟล์เครื่องทอ (Ctrl+S)" />
-                    <Button Content="🔌 USB" Click="OnUsb" ToolTip="แฟลชไดรฟ์ USB (F5)" Margin="2,0" />
-                    <Separator Style="{StaticResource VSep}" />
-                    <Button Content="↶" Click="OnUndo" ToolTip="ย้อนกลับ (Ctrl+Z)" Width="28" />
-                    <Button Content="↷" Click="OnRedo" ToolTip="ทำซ้ำ (Ctrl+Y)" Width="28" Margin="2,0" />
-                    <Separator Style="{StaticResource VSep}" />
-                    <Button Content="＋" Click="OnZoomIn" ToolTip="ขยาย" Width="28" />
-                    <Button Content="－" Click="OnZoomOut" ToolTip="ย่อ" Width="28" Margin="2,0" />
-                    <Button Content="พอดีจอ" Click="OnFit" />
-                    <Separator Style="{StaticResource VSep}" />
-                    <Button Content="⚙ ตั้งค่าเครื่อง" Click="OnMachine" ToolTip="F2" />
-                    <Button Content="▦ Feeder" Click="OnFeeders" ToolTip="F3" Margin="2,0" />
-                    <Button Content="✔ ตรวจสอบ" Click="OnValidate" ToolTip="Pre-flight (F4)" />
-                </StackPanel>
+        <!-- Action Toolbar -->
+        <Border DockPanel.Dock="Top" BorderBrush="#808080" BorderThickness="0,1,0,1" Padding="3,2" Background="{StaticResource Face}">
+            <WrapPanel Orientation="Horizontal">
+                <Button Content="📄 ใหม่" Click="OnNew" ToolTip="ลายใหม่ (Ctrl+N)" />
+                <Button Content="📂 เปิด" Click="OnOpen" ToolTip="เปิด .MD / .WAC / .BMP / .PCX / .PNG (Ctrl+O)" Margin="2,0" />
+                <Button Content="💾 บันทึก" Click="OnSave" ToolTip="บันทึกไฟล์เครื่องทอ (Ctrl+S)" />
+                <Button Content="🔌 USB" Click="OnUsb" ToolTip="แฟลชไดรฟ์ USB (F5)" Margin="2,0" />
+                <Separator Style="{StaticResource VSep}" />
+                <Button Content="↶" Click="OnUndo" ToolTip="ย้อนกลับ (Ctrl+Z)" Width="28" />
+                <Button Content="↷" Click="OnRedo" ToolTip="ทำซ้ำ (Ctrl+Y)" Width="28" Margin="2,0" />
+                <Separator Style="{StaticResource VSep}" />
+                <Button Content="＋" Click="OnZoomIn" ToolTip="ขยาย (+)" Width="28" />
+                <Button Content="－" Click="OnZoomOut" ToolTip="ย่อ (-)" Width="28" Margin="2,0" />
+                <Button Content="พอดีจอ" Click="OnFit" ToolTip="พอดีหน้าจอ (0)" />
+                <Separator Style="{StaticResource VSep}" />
+                <Button Content="⚙ ตั้งค่าเครื่อง" Click="OnMachine" ToolTip="ตั้งค่าเครื่องทอ (F2)" />
+                <Button Content="▦ Feeder" Click="OnFeeders" ToolTip="ตาราง Feeder KNIT / TUCK (F3)" Margin="2,0" />
+                <Button Content="✔ ตรวจสอบ" Click="OnValidate" ToolTip="Pre-flight safety check (F4)" />
+            </WrapPanel>
+        </Border>
 
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <TextBlock Text="สี:" VerticalAlignment="Center" Margin="4,0" />
+        <!-- Palette & Colors Toolbar (Dedicated row, fits cleanly at any width) -->
+        <Border DockPanel.Dock="Top" BorderBrush="#808080" BorderThickness="0,0,0,1" Background="#ECE9D8" Padding="4,2">
+            <DockPanel LastChildFill="False">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <TextBlock Text="สีวาด/สีลบ:" VerticalAlignment="Center" Margin="2,0,4,0" FontWeight="SemiBold" FontSize="11" />
+                    <Grid Width="44" Height="30" Margin="0,0,4,0" ToolTip="คลิกเพื่อสลับสีวาด/สีลบ (ปุ่ม X) • สีซ้าย: สีวาด • สีขวา: สีลบ (คลิกขวาบนกระดาน = ดูดสีลบ)">
+                        <Border x:Name="SwatchBg" Width="26" Height="20" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                BorderBrush="Black" BorderThickness="1" Cursor="Hand" />
+                        <Border x:Name="SwatchFg" Width="26" Height="20" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                BorderBrush="White" BorderThickness="1" Cursor="Hand" />
+                    </Grid>
+                    <Button Content="⇄ สลับ" Click="OnSwapColorsClick" ToolTip="สลับสีวาด/สีลบ (ปุ่มลัด X)" Padding="4,1" Margin="2,0,8,0" />
+                    <Separator Style="{StaticResource VSep}" Margin="2,2,6,2" />
+                    <TextBlock Text="จานสี NTC:" VerticalAlignment="Center" Margin="2,0,4,0" FontWeight="SemiBold" FontSize="11" />
                     <ItemsControl x:Name="ColorStrip">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                     </ItemsControl>
-                    <Grid Width="44" Height="30" Margin="8,0,2,0" ToolTip="ซ้าย: สีวาด • ขวา: สีลบ/คลิกขวา (คลิกขวาบนกระดาน = ดูดสีลบ)">
-                        <Border x:Name="SwatchBg" Width="26" Height="20" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                BorderBrush="Black" BorderThickness="1" />
-                        <Border x:Name="SwatchFg" Width="26" Height="20" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                BorderBrush="White" BorderThickness="1" />
-                    </Grid>
                 </StackPanel>
+
+                <TextBlock x:Name="PaletteModeNote" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#B03000" FontSize="11" FontWeight="SemiBold" Margin="8,0" />
             </DockPanel>
         </Border>
 
@@ -113,8 +124,9 @@
         <Border DockPanel.Dock="Bottom" BorderBrush="#808080" BorderThickness="0,1,0,0" Padding="2">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="110" />
-                    <ColumnDefinition Width="150" />
+                    <ColumnDefinition Width="105" />
+                    <ColumnDefinition Width="145" />
+                    <ColumnDefinition Width="135" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -125,16 +137,19 @@
                     <TextBlock x:Name="StatusSize" />
                 </Border>
                 <Border Grid.Column="2" Style="{StaticResource Sunken}" Margin="1" Padding="4,1">
-                    <TextBlock x:Name="StatusMessage" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="StatusZoom" Text="ซูม: 12 px (100%)" />
                 </Border>
                 <Border Grid.Column="3" Style="{StaticResource Sunken}" Margin="1" Padding="4,1">
+                    <TextBlock x:Name="StatusMessage" TextTrimming="CharacterEllipsis" />
+                </Border>
+                <Border Grid.Column="4" Style="{StaticResource Sunken}" Margin="1" Padding="4,1">
                     <TextBlock x:Name="StatusFile" />
                 </Border>
             </Grid>
         </Border>
 
         <!-- Left tool panel -->
-        <ScrollViewer DockPanel.Dock="Left" Width="226" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer DockPanel.Dock="Left" Width="238" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="2">
                 <GroupBox Header="เครื่องมือ">
                     <UniformGrid Columns="2" x:Name="ToolGrid" />
@@ -158,7 +173,10 @@
                     </StackPanel>
                 </GroupBox>
                 <GroupBox Header="ข้อมูลลาย">
-                    <TextBlock x:Name="InfoText" TextWrapping="Wrap" FontFamily="Consolas, Tahoma" FontSize="11" />
+                    <StackPanel>
+                        <TextBlock x:Name="InfoText" TextWrapping="Wrap" FontFamily="Consolas, Tahoma" FontSize="11" />
+                        <Button Content="✏ แก้ไขชื่อในเครื่อง..." Margin="0,6,0,2" Click="OnEditHeaderNameQuick" Padding="4,2" HorizontalAlignment="Left" />
+                    </StackPanel>
                 </GroupBox>
                 <Border x:Name="RawRowsNote" Visibility="Collapsed" Background="#FFF4C2" BorderBrush="#C9A400" BorderThickness="1"
                         Padding="4" Margin="2">
@@ -168,10 +186,33 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Drawing area with floating preview -->
+        <!-- Drawing area with rulers and floating preview -->
         <Grid x:Name="CanvasArea" Background="Black">
-            <Border x:Name="CanvasHost" />
-            <Canvas x:Name="Overlay" IsHitTestVisible="True" ClipToBounds="True" Background="{x:Null}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Corner box -->
+            <Border x:Name="RulerCorner" Width="34" Height="20" Background="#E0DCD4" BorderBrush="#808080" BorderThickness="0,0,1,1" Cursor="Hand" MouseLeftButtonDown="OnRulerCornerClick" ToolTip="คลิกเพื่อปรับมุมมองพอดีหน้าจอ (0)">
+                <TextBlock Text="เข็ม" FontSize="9" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#555" />
+            </Border>
+
+            <!-- Top Ruler -->
+            <Border x:Name="TopRulerHost" Grid.Row="0" Grid.Column="1" />
+
+            <!-- Left Ruler -->
+            <Border x:Name="LeftRulerHost" Grid.Row="1" Grid.Column="0" />
+
+            <!-- Canvas Host -->
+            <Border x:Name="CanvasHost" Grid.Row="1" Grid.Column="1" />
+
+            <!-- Floating Overlay -->
+            <Canvas x:Name="Overlay" Grid.Row="1" Grid.Column="1" IsHitTestVisible="True" ClipToBounds="True" Background="{x:Null}">
                 <Border x:Name="PreviewWindow" Width="280" Background="{StaticResource Face}" BorderBrush="#404040"
                         BorderThickness="1" Canvas.Top="10">
                     <DockPanel>

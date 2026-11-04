@@ -146,6 +146,67 @@ public static class ImageCodecs
         return d;
     }
 
+    /// <summary>Resizes 32-bit BGRA pixel buffer to target dimensions.</summary>
+    public static byte[] ResizeBgra(int srcW, int srcH, byte[] src, int dstW, int dstH, bool smooth)
+    {
+        if (srcW == dstW && srcH == dstH) return (byte[])src.Clone();
+        var dst = new byte[dstW * dstH * 4];
+        if (!smooth)
+        {
+            for (int y = 0; y < dstH; y++)
+            {
+                int sy = Math.Clamp(y * srcH / dstH, 0, srcH - 1);
+                int srcRow = sy * srcW * 4;
+                int dstRow = y * dstW * 4;
+                for (int x = 0; x < dstW; x++)
+                {
+                    int sx = Math.Clamp(x * srcW / dstW, 0, srcW - 1);
+                    int sp = srcRow + sx * 4;
+                    int dp = dstRow + x * 4;
+                    dst[dp] = src[sp];
+                    dst[dp + 1] = src[sp + 1];
+                    dst[dp + 2] = src[sp + 2];
+                    dst[dp + 3] = src[sp + 3];
+                }
+            }
+            return dst;
+        }
+
+        for (int y = 0; y < dstH; y++)
+        {
+            float fy = (y + 0.5f) * srcH / dstH - 0.5f;
+            int y0 = Math.Clamp((int)MathF.Floor(fy), 0, srcH - 1);
+            int y1 = Math.Clamp(y0 + 1, 0, srcH - 1);
+            float yWeight = Math.Clamp(fy - y0, 0f, 1f);
+
+            int dstRow = y * dstW * 4;
+            int srcRow0 = y0 * srcW * 4;
+            int srcRow1 = y1 * srcW * 4;
+
+            for (int x = 0; x < dstW; x++)
+            {
+                float fx = (x + 0.5f) * srcW / dstW - 0.5f;
+                int x0 = Math.Clamp((int)MathF.Floor(fx), 0, srcW - 1);
+                int x1 = Math.Clamp(x0 + 1, 0, srcW - 1);
+                float xWeight = Math.Clamp(fx - x0, 0f, 1f);
+
+                int p00 = srcRow0 + x0 * 4;
+                int p10 = srcRow0 + x1 * 4;
+                int p01 = srcRow1 + x0 * 4;
+                int p11 = srcRow1 + x1 * 4;
+
+                int dp = dstRow + x * 4;
+                for (int c = 0; c < 4; c++)
+                {
+                    float top = src[p00 + c] * (1f - xWeight) + src[p10 + c] * xWeight;
+                    float bot = src[p01 + c] * (1f - xWeight) + src[p11 + c] * xWeight;
+                    dst[dp + c] = (byte)Math.Clamp((int)MathF.Round(top * (1f - yWeight) + bot * yWeight), 0, 255);
+                }
+            }
+        }
+        return dst;
+    }
+
     /// <summary>Maps 32-bit BGRA pixels (top-down) to NTC codes, optionally only to <paramref name="allowed"/> codes.</summary>
     public static Design FromBgra(int width, int height, byte[] bgra, IReadOnlyCollection<byte>? allowed = null)
     {

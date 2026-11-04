@@ -61,6 +61,8 @@ public sealed class PatternCanvas : FrameworkElement
     public event Action<int, int>? CursorMoved;
     public event Action<string>? Message;
     public event Action? ColorsPicked;
+    public event Action? ViewChanged;
+    public bool HasHover => hasHover;
 
     WriteableBitmap? bitmap;
     int[] pixels = [];
@@ -69,6 +71,10 @@ public sealed class PatternCanvas : FrameworkElement
     int panCamX, panCamY;
     (int X, int Y) strokeLast;
     readonly DispatcherTimer edgeTimer;
+    readonly DispatcherTimer highlightTimer;
+    (int X, int Y)? targetHighlight;
+    int highlightFlashes = 0;
+    static readonly Pen HighlightPen = Frozen(new Pen(Brushes.Red, 2.5));
 
     public PatternCanvas(Editor editor)
     {
@@ -80,6 +86,17 @@ public sealed class PatternCanvas : FrameworkElement
         // Not started here: it only runs while a stroke or shape is in progress.
         edgeTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher) { Interval = TimeSpan.FromMilliseconds(40) };
         edgeTimer.Tick += OnEdgeTick;
+        highlightTimer = new DispatcherTimer(DispatcherPriority.Render, Dispatcher) { Interval = TimeSpan.FromMilliseconds(200) };
+        highlightTimer.Tick += (_, _) =>
+        {
+            highlightFlashes++;
+            if (highlightFlashes >= 6)
+            {
+                targetHighlight = null;
+                highlightTimer.Stop();
+            }
+            InvalidateVisual();
+        };
         editor.DesignReplaced += OnDesignReplaced;
     }
 
@@ -122,6 +139,23 @@ public sealed class PatternCanvas : FrameworkElement
         ViewMoved();
     }
 
+    public void CenterOn(int x, int y)
+    {
+        int visCols = Math.Max(1, (int)(ActualWidth * Dpi) / Zoom);
+        int visRows = Math.Max(1, (int)(ActualHeight * Dpi) / Zoom);
+        CamX = x - visCols / 2;
+        CamY = y - visRows / 2;
+        ViewMoved();
+    }
+
+    public void HighlightPoint(int x, int y)
+    {
+        targetHighlight = (x, y);
+        highlightFlashes = 0;
+        highlightTimer.Start();
+        InvalidateVisual();
+    }
+
     public void CenterView()
     {
         int visCols = Math.Max(1, (int)(ActualWidth * Dpi) / Zoom);
@@ -148,10 +182,12 @@ public sealed class PatternCanvas : FrameworkElement
             var (wx, wy) = ToWorld(Mouse.GetPosition(this));
             LastWorld = (wx, wy);
             CursorMoved?.Invoke(Editor.Mod(wx, Editor.Width), Editor.Mod(wy, Editor.Height));
+            ViewChanged?.Invoke();
             if (Anchor != null) { UpdatePlacement(wx, wy); return; }
             if (drawing) { StrokeTo(wx, wy); return; }
         }
         Render();
+        ViewChanged?.Invoke();
     }
 
     // ---- rendering ----------------------------------------------------------------------
@@ -250,6 +286,13 @@ public sealed class PatternCanvas : FrameworkElement
             var r = CellRect(a.X, a.Y);
             r.Inflate(2, 2);
             dc.DrawRectangle(null, AnchorPen, r);
+        }
+
+        if (targetHighlight is { } th && (highlightFlashes % 2 == 0))
+        {
+            var hr = CellRect(th.X, th.Y);
+            hr.Inflate(4, 4);
+            dc.DrawRectangle(null, HighlightPen, hr);
         }
 
         if (hasHover && !panning)
@@ -451,6 +494,7 @@ public sealed class PatternCanvas : FrameworkElement
         LastWorld = (wx, wy);
         hasHover = true;
         CursorMoved?.Invoke(Editor.Mod(wx, Editor.Width), Editor.Mod(wy, Editor.Height));
+        if (moved) ViewChanged?.Invoke();
 
         if (panning)
         {

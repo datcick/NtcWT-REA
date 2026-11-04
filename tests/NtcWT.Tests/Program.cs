@@ -90,6 +90,32 @@ Test("Validator flags width beyond needles and orphan colours", () =>
     Check(r.Warnings.Any(w => w.Code == "WARN_DEAD_FEEDER"), "dead feeder warning");
 });
 
+Test("Validator provides coordinates (X, Y) for invalid pixels and warnings", () =>
+{
+    var s = new MdSettings { Mode = 1, FeederCount = 3 };
+    var d = new Design(5, 3, [
+        1, 1, 1, 1, 1,
+        2, 2, 25, 2, 2,
+        9, 9, 9, 9, 9,
+    ]);
+    var r = Validator.Validate(d, s);
+    var err = r.Errors.FirstOrDefault(e => e.Code == "ERR_INVALID_PIXEL");
+    Check(err != null && err.X == 2 && err.Y == 1, "invalid pixel coordinate (2, 1)");
+});
+
+Test("ResizeBgra scales pixel buffers correctly", () =>
+{
+    byte[] src = [
+        10, 20, 30, 255,   40, 50, 60, 255,
+        70, 80, 90, 255,  100, 110, 120, 255
+    ];
+    var scaledNearest = ImageCodecs.ResizeBgra(2, 2, src, 4, 4, smooth: false);
+    Check(scaledNearest.Length == 4 * 4 * 4, "nearest length");
+    Check(scaledNearest[0] == 10 && scaledNearest[1] == 20, "nearest pixel 0,0");
+    var scaledSmooth = ImageCodecs.ResizeBgra(2, 2, src, 4, 4, smooth: true);
+    Check(scaledSmooth.Length == 4 * 4 * 4, "smooth length");
+});
+
 Test("BMP8 / PCX round-trip keeps every code", () =>
 {
     var d = new Design(5, 3, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15]);
