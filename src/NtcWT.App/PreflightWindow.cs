@@ -82,9 +82,8 @@ public sealed class PreflightWindow : Window
             var dlg = new HeaderNameDialog(s.PatternName, main.GetDisplayFileName()) { Owner = this };
             if (dlg.ShowDialog() == true)
             {
-                s.PatternName = dlg.HeaderName;
+                main.SetHeaderName(dlg.HeaderName);
                 headerNameBlock.Text = $"ชื่อในเครื่องทอ: {s.PatternName}";
-                main.UpdateTitleAndInfo();
             }
         };
 
@@ -124,7 +123,7 @@ public sealed class PreflightWindow : Window
         colorList.View = colorView;
 
         int totalCells = editor.Width * editor.Height;
-        var usableInMode = Validator.UsableCodes(s);
+        var usableInMode = PatternFile.SurvivingCodes(editor.Doc);
         for (int c = 0; c < 16; c++)
         {
             int usage = result.ColorUsage[c];
@@ -139,7 +138,7 @@ public sealed class PreflightWindow : Window
                 status = "ไม่ได้ใช้ในลายนี้";
                 statusBrush = Brushes.Gray;
             }
-            else if (s.Mode == 1 && !usableInMode.Contains((byte)c))
+            else if (!usableInMode.Contains((byte)c))
             {
                 status = "⚠ จะกลายเป็น MISS (ลอยเข็ม) ใน Mode 1";
                 statusBrush = Brushes.DarkRed;

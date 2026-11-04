@@ -438,9 +438,10 @@ public sealed class PatternCanvas : FrameworkElement
         {
             byte picked = Editor.Get(wx, wy);
             if (right && Editor.Tool != Tool.Picker) Editor.EraseCode = picked; else Editor.ActiveCode = picked;
-            ColorsPicked?.Invoke();
+            // Message first: the ColorsPicked handler may add to it (colour not usable, back to previous tool).
             Message?.Invoke($"ดูดสีที่ (X:{Editor.Mod(wx, Editor.Width)}, Y:{Editor.Mod(wy, Editor.Height)}): รหัส {picked}" +
                             (right && Editor.Tool != Tool.Picker ? " → สีลบ" : " → สีวาด"));
+            ColorsPicked?.Invoke();
             return;
         }
         if (e.ChangedButton != MouseButton.Left) return;

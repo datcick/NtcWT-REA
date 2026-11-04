@@ -15,6 +15,12 @@ public sealed class Editor
     public string? FilePath { get; set; }
     public bool Dirty { get; set; }
 
+    /// <summary>
+    /// True when the header name came from a file or the user typed it; false for new, sample and imported patterns,
+    /// whose placeholder name ("NEW.MD", sample names) is replaced by the file name on the first save.
+    /// </summary>
+    public bool HeaderNameExplicit { get; set; }
+
     public byte ActiveCode { get; set; } = 1;
     public byte EraseCode { get; set; } = Palette.Miss;
     public Tool Tool { get; set; } = Tool.Pencil;
@@ -59,6 +65,7 @@ public sealed class Editor
         redo.Clear();
         Doc = doc;
         FilePath = path;
+        HeaderNameExplicit = path != null;
         Selection = null;
         Dirty = false;
         DesignReplaced?.Invoke();

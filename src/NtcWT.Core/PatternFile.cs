@@ -45,6 +45,16 @@ public static class PatternFile
     public static CompiledPattern Compile(PatternDocument doc) =>
         doc.RawRows ? CompileRawRows(doc.Design, doc.Settings) : MdCodec.Compile(doc.Design, doc.Settings);
 
+    /// <summary>
+    /// True when compiling turns some colour codes into MISS: only a Mode 1 logical design does that.
+    /// Raw machine rows are written exactly as drawn, whatever their mode.
+    /// </summary>
+    public static bool DropsCodes(PatternDocument doc) => !doc.RawRows && (doc.Settings.Mode == 0 ? 1 : doc.Settings.Mode) == 1;
+
+    /// <summary>Codes that reach the machine file unchanged for this document.</summary>
+    public static IReadOnlyCollection<byte> SurvivingCodes(PatternDocument doc) =>
+        DropsCodes(doc) ? Validator.UsableCodes(doc.Settings) : Palette.Codes.Select(c => c.Code).ToArray();
+
     /// <summary>Writes storage rows as drawn (mirrored back), keeping the opened file's header fields.</summary>
     static CompiledPattern CompileRawRows(Design d, MdSettings settings)
     {

@@ -116,6 +116,34 @@ Test("ResizeBgra scales pixel buffers correctly", () =>
     Check(scaledSmooth.Length == 4 * 4 * 4, "smooth length");
 });
 
+Test("Autosave snapshot keeps every drawn cell, settings and raw-rows flag (a compiled .MD would not)", () =>
+{
+    var s = new MdSettings { Mode = 1, FeederCount = 1, PatternName = "SNAP.MD", RawDate8 = [0x31, 0x30, 0x33, 0x31, 0x32, 0x30, 0xc0, 0x08] };
+    s.KnitMasks[0] = 1; // only C1 is knitted: 2, 8 and 0 would compile to MISS
+    var doc = new PatternDocument { Design = new Design(4, 2, [1, 2, 8, 0, 9, 1, 2, 15]), Settings = s, RawRows = false };
+    var compiledBack = PatternFile.Open(PatternFile.Compile(doc).FileBytes);
+    Check(!compiledBack.Design.Cells.SequenceEqual(doc.Design.Cells), "precondition: the compiled file really loses cells");
+
+    var back = PatternSnapshot.FromJson(PatternSnapshot.From(doc, @"C:\x\SNAP.MD").ToJson());
+    var restored = back.ToDocument();
+    Same(doc.Design.Cells, restored.Design.Cells, "cells");
+    Check(restored.Design.Width == 4 && restored.Settings.KnitMasks[0] == 1 && restored.Settings.PatternName == "SNAP.MD", "settings");
+    Same(s.RawDate8, restored.Settings.RawDate8!, "raw header bytes");
+    Check(back.OriginalFilePath == @"C:\x\SNAP.MD", "original path");
+
+    doc.RawRows = true;
+    Check(PatternSnapshot.FromJson(PatternSnapshot.From(doc, null).ToJson()).ToDocument().RawRows, "raw-rows flag");
+});
+
+Test("Raw machine rows never drop colours; a Mode 1 logical design does", () =>
+{
+    var s = new MdSettings { Mode = 1, CTable = new byte[32] }; // all-zero c_table, like USER/12C.MD
+    var raw = new PatternDocument { Design = Design.Blank(2, 2), Settings = s, RawRows = true };
+    var logical = new PatternDocument { Design = Design.Blank(2, 2), Settings = s, RawRows = false };
+    Check(!PatternFile.DropsCodes(raw) && PatternFile.SurvivingCodes(raw).Count == 16, "raw rows keep all 16 codes");
+    Check(PatternFile.DropsCodes(logical) && !PatternFile.SurvivingCodes(logical).Contains((byte)1), "logical Mode 1 drops C1 without a c_table bit");
+});
+
 Test("BMP8 / PCX round-trip keeps every code", () =>
 {
     var d = new Design(5, 3, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15]);

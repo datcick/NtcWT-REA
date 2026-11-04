@@ -55,7 +55,7 @@ public partial class MainWindow : Window
         Tool.Dither => "Dither: ลากเพื่อวาดสลับเข็มตามลายที่เลือกด้านซ้าย",
         Tool.Fill => "เทสี: คลิกพื้นที่ที่ต้องการเทสีวาด",
         Tool.Replace => "แทนที่สี: คลิกสีที่ต้องการ แล้วสีนั้นทั้งผืนจะเปลี่ยนเป็นสีวาด",
-        Tool.Picker => "ดูดสี: คลิกเพื่อใช้สีนั้นเป็นสีวาด",
+        Tool.Picker => "ดูดสี: คลิกเพื่อใช้สีนั้นเป็นสีวาด แล้วกลับไปใช้เครื่องมือเดิมทันที (คลิกขวาบนกระดานด้วยเครื่องมือใดก็ได้ = ดูดเป็นสีลบ)",
         Tool.Pan => "เลื่อนจอ: ลากเพื่อเลื่อน (ใช้ Space ค้างหรือปุ่มกลางเมาส์ได้ในทุกเครื่องมือ)",
         Tool.Select => "เลือกบล็อก: " + PlaceHint + " • Ctrl+A เลือกทั้งผืน",
         _ => $"{ToolNames.Name(t)}: " + PlaceHint,
@@ -94,11 +94,26 @@ public partial class MainWindow : Window
         editor.Changed += () => { compiled = null; Refresh(); };
         canvas.CursorMoved += (x, y) => StatusCoord.Text = $"X: {x}  Y: {y}";
         canvas.Message += Say;
-        canvas.ColorsPicked += UpdateSwatches;
+        canvas.ColorsPicked += () =>
+        {
+            byte picked = editor.ActiveCode, pickedErase = editor.EraseCode;
+            UpdateSwatches(); // swaps out colours Mode 1 can't knit
+            if (editor.ActiveCode != picked || editor.EraseCode != pickedErase)
+                Say($"สีที่ดูดมา (รหัส {(editor.ActiveCode != picked ? picked : pickedErase)}) ใช้ใน Mode 1 ไม่ได้ เครื่องจะถักเป็น MISS — " +
+                    $"ใช้สีวาด {editor.ActiveCode} / สีลบ {editor.EraseCode} แทน");
+
+            // One pick with the eyedropper tool, then straight back to the tool that was drawing.
+            if (editor.Tool == Tool.Picker)
+            {
+                string pickMessage = StatusMessage.Text;
+                SelectTool(toolBeforePicker);
+                Say($"{pickMessage} • กลับไปใช้{Tools.First(t => t.Tool == toolBeforePicker).Name}");
+            }
+        };
         SwatchFg.MouseLeftButtonDown += (_, _) => SwapColors();
         SwatchBg.MouseLeftButtonDown += (_, _) => SwapColors();
 
-        // Autosave timer: every 50 seconds
+        // Crash backup of unsaved work (interval from settings, 60 s by default)
         autoSaveTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
             Interval = TimeSpan.FromSeconds(AppSettings.Current.AutoSaveIntervalSeconds),
@@ -121,36 +136,32 @@ public partial class MainWindow : Window
     void OnLoaded(object sender, RoutedEventArgs e)
     {
         var args = Environment.GetCommandLineArgs();
+        string ready = "พร้อมใช้งาน — คลิกซ้ายวาด • คลิกขวาดูดสีลบ • ล้อเมาส์ซูม • Space+ลาก หรือลูกศร เลื่อนจอ • F1 ดูปุ่มลัดทั้งหมด";
         if (args.Length > 1 && File.Exists(args[1]))
         {
             OpenPath(args[1]);
         }
-        else if (AutoSaveManager.HasRecoveryFile(out var meta) && meta != null)
+        else if (AutoSaveManager.LoadBackup() is { } backup)
         {
-            string when = meta.SavedAt.ToString("yyyy-MM-dd HH:mm:ss");
-            string orig = meta.OriginalFilePath != null ? Path.GetFileName(meta.OriginalFilePath) : meta.PatternName;
+            string orig = backup.OriginalFilePath != null ? Path.GetFileName(backup.OriginalFilePath) : backup.Settings.PatternName;
             var r = MessageBox.Show(this,
                 $"พบงานที่บันทึกสำรองอัตโนมัติค้างอยู่จากการใช้งานก่อนหน้า:\n\n" +
-                $"• ลาย: {orig} ({meta.Width} × {meta.Height} เข็ม)\n" +
-                $"• บันทึกเมื่อ: {when}\n\n" +
+                $"• ลาย: {orig} ({backup.Width} × {backup.Height} เข็ม)\n" +
+                $"• บันทึกเมื่อ: {backup.SavedAt:yyyy-MM-dd HH:mm:ss}\n\n" +
                 $"ต้องการกู้งานที่สำรองไว้คืนหรือไม่?",
                 "กู้งานสำรองอัตโนมัติ (Autosave Recovery)",
                 MessageBoxButton.YesNo, MessageBoxImage.Question);
 
             if (r == MessageBoxResult.Yes)
             {
-                var restored = AutoSaveManager.RestoreBackup();
-                if (restored != null)
-                {
-                    editor.ReplaceDocument(restored.Value.Doc, restored.Value.Meta.OriginalFilePath);
-                    editor.Dirty = true;
-                    AutoSaveManager.ClearBackup();
-                    Say($"กู้งานที่สำรองไว้คืนสำเร็จ: {orig}");
-                }
-                else
-                {
-                    LoadInitialSample();
-                }
+                // Opens as an untitled, unsaved pattern: saving asks where to write it instead of silently
+                // replacing the original file. The backup stays until the work is saved or the app closes.
+                editor.ReplaceDocument(backup.ToDocument(), null);
+                editor.HeaderNameExplicit = backup.OriginalFilePath != null;
+                editor.Dirty = true;
+                ready = backup.OriginalFilePath != null
+                    ? $"กู้งานคืนแล้ว (มาจาก {backup.OriginalFilePath}) — ยังไม่ได้บันทึก กด Ctrl+S เพื่อเลือกที่บันทึก"
+                    : "กู้งานคืนแล้ว — ยังไม่ได้บันทึก กด Ctrl+S เพื่อเลือกที่บันทึก";
             }
             else
             {
@@ -160,6 +171,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            AutoSaveManager.ClearBackup(); // drops unreadable or legacy backups
             LoadInitialSample();
         }
 
@@ -167,7 +179,7 @@ public partial class MainWindow : Window
         canvas.FitView();
         ApplyViewOptions();
         Refresh();
-        Say("พร้อมใช้งาน — คลิกซ้ายวาด • คลิกขวาดูดสีลบ • ล้อเมาส์ซูม • Space+ลาก หรือลูกศร เลื่อนจอ • F1 ดูปุ่มลัดทั้งหมด");
+        Say(ready);
     }
 
     void LoadInitialSample()
@@ -260,21 +272,24 @@ public partial class MainWindow : Window
 
     void PickCodeKey(int code)
     {
+        // Mode 1 hides colours the machine would knit as MISS; a number key must not select them either.
+        if (!PatternFile.SurvivingCodes(editor.Doc).Contains((byte)code))
+        {
+            Say(code == Palette.Tuck
+                ? "Mode 1 วาด TUCK (8) ไม่ได้ — ให้ตั้ง T ที่ตาราง Feeder (F3) แทน"
+                : $"Mode 1 ใช้สีรหัส {code} ไม่ได้ (เครื่องจะถักเป็น MISS) — ใช้สีที่แสดงในจานสี");
+            return;
+        }
         editor.ActiveCode = (byte)code;
         UpdateSwatches();
         canvas.RefreshPlacement();
-
-        var usable = Validator.UsableCodes(editor.Doc.Settings);
-        if (editor.Doc.Settings.Mode == 1 && !usable.Contains((byte)code))
-        {
-            Say($"⚠ คำเตือน: สีรหัส {code} ({Palette.Codes[code].Name}) จะกลายเป็น MISS ใน Mode 1 (ไม่มีบิตในตาราง Feeder)");
-        }
-        else
-        {
-            Say($"สีวาด: รหัส {code} — {Palette.Codes[code].Name}");
-        }
+        Say($"สีวาด: รหัส {code} — {Palette.Codes[code].Name}");
     }
 
+    /// <summary>
+    /// Digits that arrive as text instead of key presses (some keyboard layouts and input tools); a normal key
+    /// press is already handled in OnKey and marked handled, so this only catches the leftovers.
+    /// </summary>
     void OnTextInput(object sender, TextCompositionEventArgs e)
     {
         if (e.OriginalSource is TextBox || e.Text.Length != 1 || e.Text[0] is < '0' or > '9') return;
@@ -320,13 +335,27 @@ public partial class MainWindow : Window
             };
             chip.MouseLeftButtonDown += (_, _) => PickCodeKey(code);
             chip.MouseRightButtonDown += (_, _) => { editor.EraseCode = code; UpdateSwatches(); Say($"สีลบ: รหัส {code} — {info.Name}"); };
-            colorChips.Add(chip);
-            ColorStrip.Items.Add(chip);
+            colorChips.Add(chip); // indexed by code, so MISS keeps its slot even though it isn't shown here
+            // MISS has its own button (MissChip) next to the colour swatches.
+            if (code != Palette.Miss) ColorStrip.Items.Add(chip);
         }
     }
 
+    void OnMissChipLeft(object sender, MouseButtonEventArgs e) => PickCodeKey(Palette.Miss);
+
+    void OnMissChipRight(object sender, MouseButtonEventArgs e)
+    {
+        editor.EraseCode = Palette.Miss;
+        UpdateSwatches();
+        Say("สีลบ: MISS (รหัส 9)");
+    }
+
+    /// <summary>Tool the eyedropper returns to after one pick.</summary>
+    Tool toolBeforePicker = Tool.Pencil;
+
     void SelectTool(Tool tool)
     {
+        if (tool == Tool.Picker && editor.Tool != Tool.Picker) toolBeforePicker = editor.Tool;
         if (editor.Tool != tool) canvas.CancelPlacement();
         editor.Tool = tool;
         if (toolButtons.TryGetValue(tool, out var b) && b.IsChecked != true) b.IsChecked = true;
@@ -341,32 +370,31 @@ public partial class MainWindow : Window
 
     void UpdateSwatches()
     {
+        // Raw machine rows are written as drawn, so only a Mode 1 logical design has colours that turn into MISS.
+        // Those are hidden so MISS (9) is the only colour that leaves a needle empty.
+        var usable = PatternFile.SurvivingCodes(editor.Doc);
+        bool dropsCodes = PatternFile.DropsCodes(editor.Doc);
+
+        // After switching to Mode 1 (or opening a Mode 1 file) the current colours may be hidden ones.
+        if (!usable.Contains(editor.ActiveCode)) editor.ActiveCode = usable.FirstOrDefault(c => c != Palette.Miss, Palette.Miss);
+        if (!usable.Contains(editor.EraseCode)) editor.EraseCode = Palette.Miss;
+
         SwatchFg.Background = BrushFor(editor.ActiveCode);
         SwatchBg.Background = BrushFor(editor.EraseCode);
-
-        var usable = Validator.UsableCodes(editor.Doc.Settings);
-        bool isMode1 = editor.Doc.Settings.Mode == 1;
 
         for (int i = 0; i < colorChips.Count; i++)
         {
             colorChips[i].BorderBrush = i == editor.ActiveCode ? Brushes.Yellow : i == editor.EraseCode ? Brushes.White : Brushes.Black;
             colorChips[i].BorderThickness = new Thickness(i == editor.ActiveCode || i == editor.EraseCode ? 2 : 1);
-
-            bool ok = !isMode1 || usable.Contains((byte)i);
-            colorChips[i].Opacity = ok ? 1.0 : 0.35;
-            if (!ok)
-            {
-                colorChips[i].ToolTip = $"รหัส {i}: {Palette.Codes[i].Name}\n⚠ ใน Mode 1 สีนี้จะกลายเป็น MISS (ลอยเข็ม) เพราะไม่มีบิตในตาราง Feeder\nคลิกซ้าย = สีวาด • คลิกขวา = สีลบ";
-            }
-            else
-            {
-                colorChips[i].ToolTip = $"รหัส {i}: {Palette.Codes[i].Name}\nคลิกซ้าย = สีวาด • คลิกขวา = สีลบ";
-            }
+            colorChips[i].Visibility = usable.Contains((byte)i) ? Visibility.Visible : Visibility.Collapsed;
         }
+        bool missActive = editor.ActiveCode == Palette.Miss, missErase = editor.EraseCode == Palette.Miss;
+        MissChip.BorderBrush = missActive ? Brushes.Yellow : missErase ? Brushes.White : Brushes.Black;
+        MissChip.BorderThickness = new Thickness(missActive || missErase ? 2 : 1);
 
-        if (isMode1)
+        if (dropsCodes)
         {
-            PaletteModeNote.Text = "⚠ Mode 1: สีที่จางจะกลายเป็น MISS (ลอยเข็ม)";
+            PaletteModeNote.Text = "Mode 1: แสดงเฉพาะสีด้ายที่เครื่องถักได้ • TUCK ตั้งที่ตาราง Feeder (F3)";
             PaletteModeNote.Visibility = Visibility.Visible;
         }
         else
@@ -614,16 +642,29 @@ public partial class MainWindow : Window
 
     public void OnEditHeaderNameQuick(object sender, RoutedEventArgs e)
     {
-        var s = editor.Doc.Settings;
-        var dlg = new HeaderNameDialog(s.PatternName, GetDisplayFileName()) { Owner = this };
+        var dlg = new HeaderNameDialog(editor.Doc.Settings.PatternName, GetDisplayFileName()) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
-            s.PatternName = dlg.HeaderName;
-            editor.NotifyChanged();
-            UpdateTitleAndInfo();
-            Say($"เปลี่ยนชื่อในเครื่องทอเป็น {s.PatternName}");
+            SetHeaderName(dlg.HeaderName);
+            Say($"เปลี่ยนชื่อในเครื่องทอเป็น {dlg.HeaderName}");
         }
     }
+
+    /// <summary>
+    /// The one place a user-chosen header name is applied: marks it explicit (so saving won't replace it with the
+    /// file name) and, when it actually changed, marks the pattern unsaved so the change can't be lost on close.
+    /// </summary>
+    public void SetHeaderName(string name)
+    {
+        editor.HeaderNameExplicit = true;
+        if (editor.Doc.Settings.PatternName == name) return;
+        editor.Doc.Settings.PatternName = name;
+        editor.NotifyChanged();
+    }
+
+    /// <summary>Header name a save to <paramref name="path"/> would use: the explicit one, else one made from the file name.</summary>
+    string HeaderNameFor(string path) =>
+        editor.HeaderNameExplicit ? editor.Doc.Settings.PatternName : MdSettings.ToHeaderName(Path.GetFileName(path));
 
     /// <summary>Saves .MD/.WAC after pre-flight check and header name verification. Returns false if cancelled or failed.</summary>
     public bool Save(string? path, bool askOnWarnings = true)
@@ -641,11 +682,11 @@ public partial class MainWindow : Window
             if (dlg.ShowDialog(this) != true) return false;
             path = dlg.FileName;
 
-            // Prompt user for header name on Save As / first save
-            string defaultHeader = MdSettings.ToHeaderName(Path.GetFileName(path));
-            var nameDlg = new HeaderNameDialog(editor.Doc.Settings.PatternName.Length > 0 ? editor.Doc.Settings.PatternName : defaultHeader, Path.GetFileName(path)) { Owner = this };
+            // First save / Save As: confirm the name the machine will show. A new pattern starts from the file name
+            // (not its "NEW.MD" placeholder); an opened file or a name the user typed keeps that name.
+            var nameDlg = new HeaderNameDialog(HeaderNameFor(path), Path.GetFileName(path)) { Owner = this };
             if (nameDlg.ShowDialog() != true) return false;
-            editor.Doc.Settings.PatternName = nameDlg.HeaderName;
+            SetHeaderName(nameDlg.HeaderName);
         }
 
         return SaveMachineFile(path!, askOnWarnings);
@@ -662,12 +703,8 @@ public partial class MainWindow : Window
         var s = doc.Settings.Clone();
         s.WacFormat = path.EndsWith(".wac", StringComparison.OrdinalIgnoreCase);
 
-        // Keep pattern name uppercase ASCII fitting header
-        if (string.IsNullOrWhiteSpace(s.PatternName))
-        {
-            s.PatternName = MdSettings.ToHeaderName(Path.GetFileName(path));
-        }
-
+        // USB copies and .WAC exports skip the name dialog: a pattern whose name was never chosen takes the file name.
+        s.PatternName = HeaderNameFor(path);
         string nameNote = $" • ชื่อในเครื่องทอ: {s.PatternName}";
 
         // An edited file gets today's date; an unchanged one keeps its original header bytes.
@@ -681,6 +718,7 @@ public partial class MainWindow : Window
             {
                 doc.Settings = s;
                 editor.FilePath = path;
+                editor.HeaderNameExplicit = true;
                 editor.Dirty = false;
                 compiled = result;
                 AppSettings.Current.AddRecentFile(path);
@@ -698,6 +736,10 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Writes to a temporary file next to the target, forces it out of the write cache, checks it reads back and
+    /// decodes, and only then replaces the target. A pulled USB stick or full disk leaves the old file intact.
+    /// </summary>
     static void WriteVerified(string path, byte[] bytes)
     {
         string tmp = path + ".tmp";
@@ -723,6 +765,7 @@ public partial class MainWindow : Window
     {
         var s = editor.Doc.Settings;
         if (!editor.Doc.RawRows) return Validator.Validate(editor.D, s);
+        // Raw machine rows are written as-is: feeder masks and needle seams don't apply.
         var raw = s.Clone();
         raw.Mode = 3;
         raw.Needles = 0;

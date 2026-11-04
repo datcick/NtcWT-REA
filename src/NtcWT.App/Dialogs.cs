@@ -280,10 +280,16 @@ public sealed class ImportImageDialog : Window
             for (int c = 0; c < 16; c++) colorBoxes[c].IsChecked = usableInMode.Contains((byte)c);
         };
 
-        var btnMono = new Button { Content = "ขาว-ดำ (2 สี)", Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(6, 2, 6, 2) };
+        // Two-colour knit: dark areas become the MISS background (9), light areas yarn C1 (1). Both survive every
+        // mode, unlike code 0 (control) which Mode 1 turns into MISS.
+        var btnMono = new Button
+        {
+            Content = "2 สี (พื้น MISS + ด้าย C1)", Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(6, 2, 6, 2),
+            ToolTip = "ส่วนมืดของภาพ = พื้น MISS (รหัส 9) • ส่วนสว่าง = ด้าย C1 (รหัส 1)",
+        };
         btnMono.Click += (_, _) =>
         {
-            for (int c = 0; c < 16; c++) colorBoxes[c].IsChecked = c == 0 || c == 1;
+            for (int c = 0; c < 16; c++) colorBoxes[c].IsChecked = c == Palette.Miss || c == 1;
         };
 
         var colorActions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6), Children = { btnAllColors, btnMode1Colors, btnMono } };
@@ -387,7 +393,12 @@ public sealed class MachineWindow : Window
             int currentMode = mode.SelectedIndex + 1;
             bool changed = currentMode != initialMode;
 
-            string explanation = currentMode switch
+            // A raw-rows document is written row for row whatever the mode, so the per-mode text would be wrong.
+            string explanation = editor.Doc.RawRows
+                ? "ℹ ไฟล์นี้เปิดแบบ \"แถวเครื่อง\": 1 แถวที่เห็น = 1 แถวที่เครื่องถัก บันทึกตามที่วาดตรงๆ ทุกโหมด\n" +
+                  "• ตาราง Feeder (F3) ไม่ถูกใช้คำนวณ และไม่มีสีใดกลายเป็น MISS\n" +
+                  "• ความสูง = จำนวนแถวที่เครื่องถักจริง"
+                : currentMode switch
             {
                 1 => "ℹ Mode 1 (Jacquard): แต่ละแถวที่วาดจะขยายเป็น 1 แถวต่อ Feeder ตามตาราง Feeder (F3)\n" +
                      "• สีที่ไม่มีบิตในตาราง Feeder จะกลายเป็น MISS ทั้งหมด\n" +
@@ -485,6 +496,7 @@ public sealed class MachineWindow : Window
                         MessageBox.Show(this, "ชื่อลายต้องเป็นตัวอักษรภาษาอังกฤษ/ตัวเลขเท่านั้น (เครื่องอ่านภาษาไทยไม่ได้)", "ค่าไม่ถูกต้อง");
                         return false;
                     }
+                    if (pn != s.PatternName) editor.HeaderNameExplicit = true; // typed by the user: keep it on first save
                     s.PatternName = pn;
                     s.Mode = mode.SelectedIndex + 1;
                     s.Gauge = g;
@@ -526,6 +538,7 @@ public sealed class FeederWindow : Window
         for (int b = 0; b < bits; b++)
         {
             byte code = cTable[b] != 0xff ? MdCodec.RecolorTable[cTable[b]] : (byte)0;
+            // A zero entry (files saved without a c_table) maps to no yarn: label it by bit number instead of "C0".
             bool mapped = cTable[b] != 0 && code < 16;
             var head = new Border
             {

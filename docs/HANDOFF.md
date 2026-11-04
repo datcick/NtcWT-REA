@@ -49,7 +49,8 @@ dotnet publish src/NtcWT.App -c Release -r win-x64 --self-contained true `
 src/NtcWT.Core/        ไลบรารีไม่มี UI — ทุกอย่างเกี่ยวกับไฟล์ ทดสอบได้ทั้งหมด
   MdSettings.cs        ค่าใน header 1,024 ไบต์ + MachinePreset + ToHeaderName + StampToday
   MdCodec.cs           อ่าน/เขียน header, บีบอัด payload, LoadLogicalDesign, Compile
-  PatternFile.cs       Open/Compile ระดับเอกสาร — เลือกระหว่าง "ลายออกแบบ" กับ "แถวเครื่อง"
+  PatternFile.cs       Open/Compile ระดับเอกสาร — เลือกระหว่าง "ลายออกแบบ" กับ "แถวเครื่อง" + DropsCodes/SurvivingCodes
+  PatternSnapshot.cs   สำเนาเอกสารแบบไม่สูญเสียข้อมูล (JSON) สำหรับ autosave
   Validator.cs         Pre-flight check + UsableCodes
   Palette.cs           จานสี 16 สี + Nearest
   ImageCodecs.cs       BMP 24/8-bit, PCX, แปลงภาพ BGRA เป็นรหัสสี
@@ -60,6 +61,10 @@ src/NtcWT.App/         WPF
   PreviewPane.cs       หน้าต่างพรีวิวลอย (ต่อลาย 3×3/5×5 หรือแถวเครื่อง)
   Dialogs.cs           SizeDialog, ListDialog, MachineWindow (F2), FeederWindow (F3) — สร้างด้วยโค้ด ไม่ใช้ XAML
   UsbWindow.cs         DIRLOAD/DIRSAVE (F5)
+  PreflightWindow.cs   ผลตรวจสอบก่อนส่งเครื่อง (F4 และก่อนบันทึก) — รายการปัญหาคลิกแล้วกระโดดไปจุดนั้น + ตารางสี
+  RulerControl.cs      ไม้บรรทัดเลขเข็ม/แถวรอบกระดาน
+  AutoSaveManager.cs   สำรอง/กู้งานอัตโนมัติ (ใช้ PatternSnapshot)
+  AppSettings.cs       ไฟล์ล่าสุด, โฟลเดอร์ USB ล่าสุด (%LOCALAPPDATA%\NtcWT\settings.json)
   App.xaml             สไตล์แบบ Windows คลาสสิก (สีเทา #D4D0C8) ให้เหมือนโปรแกรมเดิม
 tests/NtcWT.Tests/     ชุดทดสอบ
 docs/                  เอกสาร reverse engineering (บางส่วนอ้างถึงเครื่องมือ Python/JS เก่าที่ถูกลบแล้ว — ดูได้ใน git ที่ 9edd792)
@@ -132,6 +137,11 @@ TODO.md                งานที่เหลือ
 | รูปทรง | คลิกจุดแรก → เลื่อน/ซูมอิสระ → คลิกจุดที่สอง (ลากปล่อยก็ได้) | ผู้ใช้ขอ — แม่นยำกว่ากับลายใหญ่ |
 | วงรี/ข้าวหลามตัด | วาดจากมุมถึงมุม (bounding box) ขอบหนา 1 เข็ม | สอดคล้องกับสี่เหลี่ยม |
 | นำเข้ารูป Mode 1 | map เฉพาะสีที่ใช้ได้จริง (`Validator.UsableCodes`) | ไม่ให้ได้สีที่จะหายตอนคอมไพล์ |
+| สีที่จะหาย (จานสี/Pre-flight) | ใช้ `PatternFile.SurvivingCodes(doc)` / `DropsCodes(doc)` ไม่ใช่ `Validator.UsableCodes` ตรงๆ | ไฟล์ RawRows บันทึกตามที่วาดทุกโหมด ไม่มีสีหาย (12C.MD เคยถูกเตือนผิด) |
+| Autosave | เก็บ `PatternSnapshot` (JSON: ทุกช่อง + settings + RawRows) ใน `%LOCALAPPDATA%\NtcWT\autosave.json` เขียนผ่าน temp file; กู้คืนเป็นลาย **ยังไม่มีชื่อไฟล์** | .MD ที่คอมไพล์แล้วทำสี Mode 1 หาย และการผูกกับไฟล์เดิมทำให้ Ctrl+S เขียนทับต้นฉบับ |
+| ถาดสี / MISS | MISS (9) เป็นปุ่มแยก `MissChip` ไม่อยู่ในถาด `ColorStrip`; ถาดแสดงเฉพาะ `SurvivingCodes(doc)` (Mode 1 = 8 สีด้าย); `PickCodeKey` ไม่ยอมเลือกสีที่ถูกซ่อน; `UpdateSwatches` เปลี่ยนสีวาด/สีลบที่ใช้ไม่ได้ให้อัตโนมัติ | ผู้ใช้สับสนเมื่อ 8 จาก 16 สีให้ผลเป็น MISS เหมือนกัน |
+| ดูดสี | เลือกเครื่องมือดูดสีจะจำเครื่องมือก่อนหน้า (`toolBeforePicker`) และกลับไปทันทีหลังคลิก 1 ครั้ง; คลิกขวา = ดูดเป็นสีลบจากทุกเครื่องมือ ไม่เปลี่ยนเครื่องมือ | ผู้ใช้ขอ — วาดต่อได้ต่อเนื่อง |
+| ชื่อในเครื่องตอนบันทึก | `Editor.HeaderNameExplicit` — จริงเมื่อชื่อมาจากไฟล์หรือผู้ใช้พิมพ์เอง; ลายใหม่/ตัวอย่าง/นำเข้ารูป ใช้ชื่อไฟล์ตอนบันทึกครั้งแรก; เปลี่ยนชื่อผ่าน `MainWindow.SetHeaderName` เท่านั้น (ตั้ง Dirty ให้) | ไม่ให้ "NEW.MD" ติดไปถึงเครื่อง และไม่ให้ชื่อที่แก้หายเงียบๆ |
 
 ---
 
@@ -189,6 +199,25 @@ TODO.md                งานที่เหลือ
 8. **หน้าต่างตั้งค่าเครื่อง**: จัดกลุ่มแยก GroupBox "ข้อมูลลาย" กับ "การตั้งค่าเครื่องทอ" ชัดเจน พร้อมแบนเนอร์อธิบายความหมายของแถวและเตือนเมื่อสลับ Mode
 9. **แถบสีไม่ถูกตัด**: แยกแถบจานสีและปุ่มสลับสีวาด/สีลบ ออกมาเป็นแถบเครื่องมือเฉพาะอีกหนึ่งแถวด้านล่าง ไม่ถูกตัดขอบแม้หน้าต่างจะแคบ
 10. **ปุ่มเครื่องมือ**: โครงสร้างปุ่มเครื่องมือแบบ ไอคอน + ชื่อย่อ + คีย์ลัด และขยายความกว้างแผงด้านซ้าย ไม่มีข้อความใดถูกตัด ("ข้าวหลามตัด", "สี่เหลี่ยมทึบ" แสดงครบ)
+
+### รีวิวงาน UX + แก้ไข (2026-11-04)
+
+งาน UX 10 ข้อ (`f94b4e0`) ถูกรีวิว พบและแก้:
+
+1. **Autosave ทำข้อมูลหาย**: สำรองเป็น .MD ที่คอมไพล์แล้ว → Mode 1 สีที่ไม่มี Feeder ถักและสี 0/8/11–15 หายเมื่อกู้คืน และกู้คืนแล้วผูก `FilePath` กับไฟล์ต้นฉบับ (Ctrl+S เขียนทับ)
+   แก้: `PatternSnapshot` (Core) เก็บทุกช่อง + settings + RawRows เป็น JSON, เขียนผ่าน temp file, กู้คืนเป็นลายยังไม่มีชื่อ
+   ตรวจ: เทสต์ "Autosave snapshot keeps every drawn cell…" + ในโปรแกรมจริง (วาดสี 5 → รอสำรอง → kill → กู้คืน: 26 จุดครบ)
+2. **เตือนผิดกับไฟล์แถวเครื่อง**: จานสี/Pre-flight ใช้ `Validator.UsableCodes` ตรงๆ → 12C.MD (c_table ศูนย์) จางทุกสียกเว้น 0/9
+   แก้: `PatternFile.DropsCodes/SurvivingCodes(doc)`; คำอธิบายใน F2 สำหรับไฟล์แถวเครื่องกลับมา
+   ตรวจ: เทสต์ "Raw machine rows never drop colours…" + ในโปรแกรมจริง
+3. **ชื่อในเครื่องตอนบันทึกเป็น**: ค่าตั้งต้นเป็นชื่อชั่วคราว ("NEW.MD") → แก้: `Editor.HeaderNameExplicit` + `MainWindow.HeaderNameFor`; ตรวจในโปรแกรมจริง (FLOWER.MD)
+4. **แก้ชื่อจาก Pre-flight ไม่ตั้ง Dirty** → แก้: ทุกจุดผ่าน `MainWindow.SetHeaderName`
+5. **ปุ่มนำเข้ารูป "ขาว-ดำ" เลือกรหัส 0 + 1** → แก้: "2 สี (พื้น MISS + ด้าย C1)" = รหัส 9 + 1
+
+เพิ่มตามที่ผู้ใช้ขอ: ซ่อนสีที่ใช้ไม่ได้ใน Mode 1 (เดิมแค่จาง), แยกปุ่ม MISS ออกจากถาดสี, ดูดสีแล้วกลับเครื่องมือเดิม
+เติมคอมเมนต์อธิบายเหตุผลที่ถูกลบไปกลับคืน (WriteVerified, Validate แบบแถวเครื่อง, OnTextInput, หัวตาราง Feeder)
+
+ยังไม่ได้แก้ (เล็กน้อย): ไม้บรรทัดนับเลขหลังรอยต่อแปลก (เช่นกว้าง 48: …40, [0], 2, 12…) และทำเส้นรอยต่อเฉพาะรอยแรก; % ซูมคิดจากฐาน 12 px; เปิด 2 หน้าต่างใช้ไฟล์ autosave ร่วมกัน
 
 **การจัดโครงสร้าง**: ลบ `webapp/`, `tools/` (LibreSprite/Aseprite extension, Python exporter, LibreSprite native fork), `desktop_server.py`, launcher `.bat`; ย้าย `windows-app/*` ขึ้น root และ `reverse-engineering/` → `docs/`
 
