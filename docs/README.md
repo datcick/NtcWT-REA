@@ -2,6 +2,7 @@
 
 เอกสารในโฟลเดอร์นี้เป็นแผนงานและข้อค้นพบที่เขียนขึ้นสำหรับโครงการ:
 
+- [**ส่งต่องาน (อ่านก่อน)**](HANDOFF.md)
 - [แผนพัฒนาต่อ](REVERSE-ENGINEERING-PLAN.md)
 - [MD/WAC layout](pattern-layout-notes.md)
 - [แผนผังค่าตั้งค่า](machine-settings-map.md)
