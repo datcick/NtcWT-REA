@@ -1,7 +1,10 @@
 # ส่งต่องาน: NtcWT Pattern Studio (Windows native)
 
 เอกสารนี้สำหรับผู้พัฒนา (คนหรือ AI) ที่จะรับงานต่อ อ่านไฟล์นี้ก่อนแก้โค้ด
-สถานะ ณ 2026-11-04: branch `windows-app` commit `d94e48e` (ยังไม่ merge เข้า `main`, ยังไม่ push)
+สถานะ ณ 2026-11-04: งานทั้งหมดอยู่บน branch **`windows-app`** (ยังไม่ merge เข้า `main`; remote คือ `origin` = github.com/datcick/NtcWT — ตรวจ `git status` ว่า branch ตรงกับ `origin/windows-app` หรือยัง)
+
+> ⚠️ **ทำงานบน branch `windows-app` เท่านั้น** — `main` ยังเป็นโครงสร้างเก่า (`0.1`: webapp + Python/JS) ที่ถูกลบไปแล้ว
+> ถ้า `git branch --show-current` ไม่ใช่ `windows-app` ให้ `git switch windows-app` ก่อน อย่า merge เข้า `main` จนกว่าผู้ใช้จะอนุมัติ
 
 ---
 
