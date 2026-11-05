@@ -388,7 +388,14 @@ public static class MdCodec
         if (sub != "@SUBPTKF" && prefix != "@HDR  3J") throw new MdFormatException("Unsupported MD header variant");
         int width = ReadU16LE(header, 0x34);
         int height = ReadU16LE(header, 0x36) + 1;
-        var (cells, stats) = DecodePayload(bytes.AsSpan(HeaderSize), width * height);
+        if (width == 0) throw new MdFormatException("Header gives a storage width of 0");
+        // The longest token (1E hi lo v, 4 bytes) yields 65,535 cells, so a payload this size can't fill more than
+        // this; a damaged header asking for more would otherwise allocate gigabytes (or overflow) before failing.
+        long cellCount = (long)width * height;
+        long payloadLength = bytes.Length - HeaderSize;
+        if (cellCount > (payloadLength / 4 + 1) * 65535)
+            throw new MdFormatException($"Header size {width}×{height} doesn't match the {payloadLength:N0}-byte payload");
+        var (cells, stats) = DecodePayload(bytes.AsSpan(HeaderSize), (int)cellCount);
         return new Raster
         {
             Header = header, Width = width, Height = height, Cells = cells, Stats = stats,
@@ -507,7 +514,9 @@ public static class MdCodec
             {
                 int ly = sy / fCnt;
                 int row = sy * raster.Width;
-                for (int sx = 0; sx < lw; sx++)
+                // A header can claim a logical width beyond the stored row (damaged file): read only what is stored;
+                // the compile-again check in PatternFile.Open then falls back to raw rows.
+                for (int sx = 0; sx < Math.Min(lw, raster.Width); sx++)
                 {
                     byte code = raster.Cells[row + sx];
                     if (code < 8 || code > 14) d.Cells[ly * lw + (lw - 1 - sx)] = code;

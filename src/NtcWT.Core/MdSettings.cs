@@ -67,6 +67,13 @@ public sealed class MdSettings
         DateCode = DateTime.Today.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// Whether saving should write today's date: always for an edited pattern, and for a pattern that has no date
+    /// of its own yet (new, sample, imported or recovered — <see cref="RawDate8"/> is null). Only an unchanged
+    /// opened file keeps its original header date, so re-saving it gives the identical file.
+    /// </summary>
+    public bool NeedsDateStamp(bool dirty) => dirty || RawDate8 == null;
+
     public MdSettings Clone()
     {
         var c = (MdSettings)MemberwiseClone();

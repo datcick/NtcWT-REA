@@ -504,6 +504,43 @@ Test("Editor: opening another document clears undo (no undoing into the previous
     Check(!e.CanUndo && !e.CanRedo && e.Selection == null, "history cleared");
 });
 
+// A damaged or hostile file must give MdFormatException ("can't open this file"), never an unexpected crash.
+Test("Damaged .MD headers are rejected as format errors (oversized size, width past the stored row)", () =>
+{
+    var s = new MdSettings { Mode = 1, FeederCount = 3 };
+    MachinePreset.All[0].ApplyTo(s);
+    var good = MdCodec.Compile(new Design(4, 2, [1, 2, 3, 9, 3, 2, 1, 9]), s).FileBytes;
+
+    var huge = (byte[])good.Clone();
+    huge[0x34] = 0xff; huge[0x35] = 0xff; huge[0x36] = 0xff; huge[0x37] = 0xff; // 65535 × 65536 cells
+    var wide = (byte[])good.Clone();
+    wide[0x1b2] = 0x2c; wide[0x1b3] = 0x01; // logical width 300 > stored row 256
+    foreach (var (bad, what) in new[] { (huge, "oversized"), (wide, "width past row") })
+    {
+        Exception? caught = null;
+        try { PatternFile.Open(bad); } catch (Exception e) { caught = e; }
+        Check(caught is null or MdFormatException, $"{what}: {caught?.GetType().Name}: {caught?.Message}");
+    }
+});
+
+Test("Damaged PCX sizes are rejected as format errors", () =>
+{
+    var pcx = ImageCodecs.EncodePcx(new Design(2, 2, [1, 2, 3, 4]));
+    pcx[8] = 0; pcx[9] = 0; pcx[4] = 5; // Xmax 0 < Xmin 5
+    Exception? caught = null;
+    try { ImageCodecs.DecodePcx(pcx); } catch (Exception e) { caught = e; }
+    Check(caught is MdFormatException, $"{caught?.GetType().Name}: {caught?.Message}");
+});
+
+Test("A new design gets today's date when it is first saved (not the previous file's or a fixed one)", () =>
+{
+    var opened = new MdSettings { RawDate8 = [0x31, 0x30, 0x33, 0x31, 0x32, 0x30, 0xc0, 0x08], DateCode = "20031201" };
+    var fresh = opened.CloneForNewDesign();
+    Check(fresh.NeedsDateStamp(dirty: false), "new design must be stamped");
+    Check(!opened.NeedsDateStamp(dirty: false), "unchanged opened file keeps its date");
+    Check(opened.NeedsDateStamp(dirty: true), "edited opened file is stamped");
+});
+
 // ---- real sample files from the original PaiLung NtcWT installation -----------------------------
 string? legacy = new[]
 {

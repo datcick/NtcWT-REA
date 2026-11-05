@@ -122,6 +122,7 @@ public partial class MainWindow : Window
         BuildTileStrip();
         ShowToolOptions(editor.Tool);
         RestoreLayout();
+        if (ScreenshotPath != null) PrepareScreenshotWindow();
         // The pattern strip scrolls sideways with the mouse wheel (its scroll bar is hidden to fit the bar).
         TileScroll.PreviewMouseWheel += (_, e) =>
         {
@@ -251,7 +252,8 @@ public partial class MainWindow : Window
         {
             OpenPath(args[1]);
         }
-        else if (AutoSaveStore.Default.FindOrphans() is { Count: > 0 } orphans)
+        // A screenshot run must never stop at a question (and must not adopt someone's backup).
+        else if (ScreenshotPath == null && AutoSaveStore.Default.FindOrphans() is { Count: > 0 } orphans)
         {
             // Backups of copies that are still running are not orphans, so a second window never takes the first one's work.
             var (backup, backupFile) = orphans[0];
@@ -294,6 +296,7 @@ public partial class MainWindow : Window
         Refresh();
         Say(ready);
         if (startedWithSample) ShowHome();
+        if (ScreenshotPath != null) StartScreenshot();
     }
 
     bool startedWithSample;
@@ -1069,7 +1072,9 @@ public partial class MainWindow : Window
             string ext = Path.GetExtension(path).ToLowerInvariant();
             string baseName = Path.GetFileNameWithoutExtension(path).ToUpperInvariant();
 
-            if (ext is ".md" or ".wac")
+            // A pattern saved without its extension is recognised by its header, the same rule the open window uses
+            // to show it (otherwise it was previewed there but then handed to the picture importer and refused).
+            if (ext is ".md" or ".wac" || (ext.Length == 0 && PatternThumbnail.LooksLikePattern(bytes)))
             {
                 var doc = PatternFile.Open(bytes);
                 editor.ReplaceDocument(doc, path);
@@ -1128,7 +1133,9 @@ public partial class MainWindow : Window
             canvas.FitView();
             Refresh();
         }
-        catch (Exception ex) when (ex is IOException or MdFormatException or NotSupportedException or ArgumentException or UnauthorizedAccessException)
+        // Damaged pictures make the Windows image decoder throw COMException, and huge ones overflow the pixel buffer.
+        catch (Exception ex) when (ex is IOException or MdFormatException or NotSupportedException or ArgumentException
+                                       or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or OverflowException)
         {
             Msg.Show(this, $"เปิดไฟล์ {Path.GetFileName(path)} ไม่ได้:\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -1223,8 +1230,9 @@ public partial class MainWindow : Window
         s.PatternName = HeaderNameFor(path);
         string nameNote = $" • ชื่อในเครื่องทอ: {s.PatternName}";
 
-        // An edited file gets today's date; an unchanged one keeps its original header bytes.
-        if (editor.Dirty && s.RawDate8 != null) s.StampToday();
+        // An edited or brand-new pattern gets today's date; an unchanged opened file keeps its original header bytes.
+        // (New patterns used to keep the date of whatever was open before, or the built-in 2026-10-22.)
+        if (s.NeedsDateStamp(editor.Dirty)) s.StampToday();
 
         try
         {
@@ -1397,7 +1405,7 @@ public partial class MainWindow : Window
         }
         autoSaveTimer.Stop();
         AutoSaveStore.Default.Clear();
-        SaveLayout();
+        if (ScreenshotPath == null) SaveLayout(); // a screenshot run's fixed size isn't the user's layout
     }
 
     void OnExit(object sender, RoutedEventArgs e) => Close();

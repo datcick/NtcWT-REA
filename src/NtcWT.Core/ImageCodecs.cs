@@ -111,6 +111,9 @@ public static class ImageCodecs
         int height = R16(buf, 10) - R16(buf, 6) + 1;
         if (bpp != 8 || planes != 1)
             throw new MdFormatException($"รองรับเฉพาะ PCX 8-bit 1 plane (ไฟล์นี้ {bpp}bpp, {planes} planes)");
+        // Same limits as Editor.Resize; a damaged header otherwise overflows the cell array.
+        if (width <= 0 || height <= 0 || width > 16384 || height > 65535)
+            throw new MdFormatException($"ขนาดภาพใน PCX ไม่ถูกต้อง ({width}×{height})");
 
         bool hasPalette = buf.Length > 769 && buf[^769] == 0x0c;
         var codeMap = new byte[256];

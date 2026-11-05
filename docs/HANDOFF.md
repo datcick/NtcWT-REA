@@ -293,6 +293,20 @@ TODO.md                งานที่เหลือ
 - **อื่นๆ**: `Msg.Show` (กล่องข้อความมืด, Enter/Esc, Ctrl+C), `ShowToast`, จำหน้าต่าง/แผง (`RestoreLayout`/`SaveLayout` — ตำแหน่งที่จอถูกถอดไปแล้วจะไม่ใช้), เวอร์ชัน 1.1.0 (`Theme.Version`)
 - **ตรวจ**: เทสต์ 35 passed; render นอกจอ: หน้าแรก, สี่เหลี่ยมทึบลวดลาย, แจ้งเตือน, กล่องข้อความ, F2/F3/F4/เปิดไฟล์ หลังหน้าแรก (ไม่ error แล้ว) — **ยังไม่ได้ลองด้วยมือ**
 
+### รีวิวทั้งโปรเจกต์ (2026-11-05, ผู้ใช้ขอ "ลองตรวจสอบ")
+
+ก่อนแก้: build 0 warning, เทสต์ 35 passed / 1 skipped (ไม่มีไฟล์ตัวอย่าง) — เครื่องนี้ไม่มี SDK จึงติดตั้ง .NET SDK 8.0.427 ใหม่ที่ `%LOCALAPPDATA%\Microsoft\dotnet` (รันโปรแกรม debug ต้องตั้ง `DOTNET_ROOT` เป็นโฟลเดอร์นั้น เพราะ `C:\Program Files\dotnet` มีแค่ runtime 9)
+เขียนเทสต์ให้ล้มก่อนทุกข้อ แล้วจึงแก้:
+
+1. **ลายใหม่ได้วันที่ผิด**: `SaveMachineFile` ประทับวันที่เฉพาะ `Dirty && RawDate8 != null` → ลายใหม่ (F-ลายใหม่แล้วบันทึกทันที, ลายตัวอย่าง, นำเข้ารูป) ได้ `DateCode` ค้างจากไฟล์ที่เปิดก่อนหน้า (`CloneForNewDesign` ไม่ล้าง) หรือค่าตายตัว 2026-10-22 — แก้: `MdSettings.NeedsDateStamp(dirty)` = `dirty || RawDate8 == null`; ไฟล์ที่เปิดมาแล้วไม่แก้ยังเก็บวันที่เดิม (byte-identical ไม่เปลี่ยน)
+2. **ไฟล์ .MD เสีย = error ไม่คาดไว้**: header ขนาด 65535×65536 → `width * height` ล้น int (`OverflowException`) หรือจองหน่วยความจำเป็น GB ก่อนจะรู้ว่าไฟล์เสีย (หน้าต่างเปิดไฟล์ถอดภาพย่อยทุกไฟล์ในโฟลเดอร์); Mode 1 ที่ logical width > ความกว้างที่เก็บ → `IndexOutOfRangeException` — แก้: `DecodeFile` ปฏิเสธ width 0 และขนาดที่ payload สร้างไม่ได้ (token ยาวสุด 4 ไบต์ = 65,535 ช่อง), `LoadLogicalDesign` Mode 1 อ่านไม่เกินแถวที่เก็บ (ตกไป RawRows ตามกลไกเดิม) — **ไม่เปลี่ยนการเขียนไฟล์**
+3. **PCX ที่ขนาดใน header เสีย** → `OverflowException` — แก้: `DecodePcx` ตรวจขนาด 1..16384 × 1..65535 (เท่ากับ `Editor.Resize`)
+4. **ไฟล์ลายที่ไม่มีนามสกุล**: หน้าต่างเปิดไฟล์แสดงภาพย่อย (ตรวจจากเนื้อไฟล์) แต่ `OpenPath` ส่งไปตัวนำเข้ารูป → "เปิดไม่ได้" — แก้: ใช้กฎเดียวกัน (`LooksLikePattern`) ใน `OpenPath`; รูปเสียที่ WIC โยน `COMException`/รูปใหญ่ล้น buffer แสดงเป็น "เปิดไม่ได้" แทน error ไม่คาดไว้
+5. **เพิ่ม `--screenshot <file.png>`** (`MainWindow.Screenshot.cs`): เปิดตามปกติขนาดคงที่ 1440×900, รอ ~120 เฟรม, บันทึกภาพหน้าต่างเป็น PNG แล้วปิด (exit 0/1) — ไม่ถามกู้งาน, ไม่ใช้/ไม่เขียนทับ layout ที่ผู้ใช้บันทึกไว้ ใช้สำหรับตรวจอัตโนมัติหลัง build
+
+ตรวจ: เทสต์ 38 passed, 0 failed, 1 skipped; build 0 warning; `NtcWT.exe --screenshot shots\now.png` ได้ภาพหน้าแรกครบ
+ข้อสังเกตที่ยังไม่แก้ (เล็ก): Validator ถือว่าเกิน 65,535 แถวเป็น error แต่ header รับได้ 65,536 (เข้มกว่า ไม่อันตราย); ลายตัวอย่าง Mode 2 รับ mask/c_table จากไฟล์ก่อนหน้าไปเขียนใน header (Mode 2 ไม่ใช้ค่าเหล่านี้ในการคอมไพล์ แต่ยังไม่ได้ยืนยันกับเครื่องว่าไม่สนใจ)
+
 ยังไม่ได้แก้ (เล็กน้อย): ไม้บรรทัดนับเลขหลังรอยต่อแปลก (เช่นกว้าง 48: …40, [0], 2, 12…) และทำเส้นรอยต่อเฉพาะรอยแรก; % ซูมคิดจากฐาน 12 px
 
 **การจัดโครงสร้าง**: ลบ `webapp/`, `tools/` (LibreSprite/Aseprite extension, Python exporter, LibreSprite native fork), `desktop_server.py`, launcher `.bat`; ย้าย `windows-app/*` ขึ้น root และ `reverse-engineering/` → `docs/`
