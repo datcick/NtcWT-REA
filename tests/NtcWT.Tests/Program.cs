@@ -383,6 +383,127 @@ Test("Pattern library: saves, reloads, drops damaged tiles and limits size and c
     }
 });
 
+// ---- Editor (board operations; moved out of the app so they can be tested) ----------------------
+Editor NewEditor(int w, int h, params byte[] cells)
+{
+    var e = new Editor();
+    e.ReplaceDocument(new PatternDocument { Design = new Design(w, h, cells.Length > 0 ? cells : Design.Blank(w, h).Cells), Settings = new MdSettings { Mode = 1, FeederCount = 3 } }, null);
+    return e;
+}
+
+Test("Editor: fill makes one undo step, only when something changes; undo/redo restore the stitches", () =>
+{
+    var e = NewEditor(3, 1, 9, 9, 1);
+    e.ActiveCode = 2;
+    Check(e.FillAt(0, 0, contiguous: true) == 2 && e.CanUndo, "filled");
+    Same([2, 2, 1], e.D.Cells, "after fill");
+    Check(e.FillAt(0, 0, contiguous: true) == 0, "same colour again changes nothing");
+    e.Undo();
+    Same([9, 9, 1], e.D.Cells, "undo");
+    Check(!e.CanUndo, "the no-change fill made no undo step");
+    e.Redo();
+    Same([2, 2, 1], e.D.Cells, "redo");
+});
+
+Test("Editor: whole-board fill and pattern fill", () =>
+{
+    var e = NewEditor(4, 1, 1, 9, 1, 9);
+    e.ActiveCode = 3;
+    e.FillAt(0, 0, contiguous: false);
+    Same([3, 9, 3, 9], e.D.Cells, "every 1 replaced");
+    e.FillTile = new PatternTile("t", 2, 1, [5, 6]);
+    e.FillAt(1, 0, contiguous: false);
+    Same([3, 6, 3, 6], e.D.Cells, "pattern by board position (x=1 and x=3 take the tile's second cell)");
+});
+
+Test("Editor: filled rectangle and selection fill take the pattern; outlines keep the drawing colour", () =>
+{
+    var tile = new PatternTile("t", 2, 1, [5, 6]);
+    var e = NewEditor(4, 2);
+    e.Rect(e.D.Cells, 0, 0, 3, 0, 1, filled: true, tile);
+    Same([5, 6, 5, 6, 9, 9, 9, 9], e.D.Cells, "filled rect row 0 = pattern by board position");
+    e.Rect(e.D.Cells, 0, 1, 3, 1, 2, filled: false, tile);
+    Same([5, 6, 5, 6, 2, 2, 2, 2], e.D.Cells, "outline ignores the pattern");
+    e.FillTile = tile;
+    e.Selection = new SelectionRect(1, 1, 2, 1);
+    Check(e.FillSelection(3, usePattern: true), "selection fill");
+    Same([5, 6, 5, 6, 2, 6, 5, 2], e.D.Cells, "selection filled with the pattern");
+    e.Selection = null;
+    Check(!e.FillSelection(3), "no selection: nothing to fill");
+});
+
+Test("Editor: machine settings and size change undo as one step", () =>
+{
+    var e = NewEditor(2, 2, 1, 2, 3, 4);
+    e.ChangeSettings(s => { s.Mode = 2; s.KnitMasks[0] = 7; }, width: 3, height: 1);
+    Check(e.Doc.Settings.Mode == 2 && e.Width == 3 && e.Height == 1, "applied");
+    e.Undo();
+    Check(e.Doc.Settings.Mode == 1 && e.Doc.Settings.KnitMasks[0] == 0, $"settings back (mode {e.Doc.Settings.Mode})");
+    Check(e.Width == 2 && e.Height == 2, "size back");
+    Same([1, 2, 3, 4], e.D.Cells, "stitches back");
+    e.Redo();
+    Check(e.Doc.Settings.Mode == 2 && e.Doc.Settings.KnitMasks[0] == 7 && e.Width == 3, "redo");
+});
+
+Test("Editor: an N-size brush paints exactly N×N, odd sizes centred", () =>
+{
+    for (int size = 1; size <= 6; size++)
+    {
+        var e = NewEditor(10, 10);
+        e.WrapAround = false;
+        e.BrushSize = size;
+        e.Brush(e.D.Cells, 5, 5, 1, dither: false);
+        int count = e.D.Cells.Count(c => c == 1);
+        Check(count == size * size, $"size {size}: {count} stitches");
+        if (size % 2 == 1)
+        {
+            int half = size / 2;
+            Check(e.Get(5 - half, 5 - half) == 1 && e.Get(5 + half, 5 + half) == 1, $"size {size} centred");
+        }
+    }
+});
+
+Test("Editor: drawing past the edge wraps when 'วาดทะลุขอบ' is on, and is clipped when off", () =>
+{
+    var e = NewEditor(4, 1);
+    e.BrushSize = 3;
+    e.WrapAround = true;
+    e.Brush(e.D.Cells, 0, 0, 1, false);
+    Same([1, 1, 9, 1], e.D.Cells, "wrapped to the far edge");
+    e = NewEditor(4, 1);
+    e.BrushSize = 3;
+    e.WrapAround = false;
+    e.Brush(e.D.Cells, 0, 0, 1, false);
+    Same([1, 1, 9, 9], e.D.Cells, "clipped");
+});
+
+Test("Editor: selection to pattern and copy/paste keep the stitches, across the edge too", () =>
+{
+    var e = NewEditor(3, 2, 1, 2, 3,
+                            4, 5, 6);
+    e.Selection = new SelectionRect(2, 0, 2, 2); // columns 2 and 0 (wraps)
+    var tile = e.SelectionAsTile("p")!;
+    Check(tile.Width == 2 && tile.Height == 2, "size");
+    Same([3, 1, 6, 4], tile.Cells, "tile cells");
+    Check(e.Copy(), "copy");
+    Check(e.Paste(0, 0), "paste");
+    Same([3, 1, 3, 6, 4, 6], e.D.Cells, "pasted at 0,0");
+    e.Undo();
+    Same([1, 2, 3, 4, 5, 6], e.D.Cells, "paste undone");
+    e.Selection = null;
+    Check(e.SelectionAsTile("none") == null, "no selection, no tile");
+});
+
+Test("Editor: opening another document clears undo (no undoing into the previous file)", () =>
+{
+    var e = NewEditor(2, 1, 9, 9);
+    e.ActiveCode = 1;
+    e.FillAt(0, 0, true);
+    Check(e.CanUndo, "has undo");
+    e.ReplaceDocument(new PatternDocument { Design = new Design(1, 1, [3]), Settings = new MdSettings() }, @"C:\x\Y.MD");
+    Check(!e.CanUndo && !e.CanRedo && e.Selection == null, "history cleared");
+});
+
 // ---- real sample files from the original PaiLung NtcWT installation -----------------------------
 string? legacy = new[]
 {

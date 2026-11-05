@@ -1,6 +1,4 @@
-using NtcWT.Core;
-
-namespace NtcWT.App;
+namespace NtcWT.Core;
 
 public enum Tool { Pencil, Line, Rect, RectFill, Ellipse, EllipseFill, Diamond, Fill, Dither, Select, Picker, Replace, Eraser, Pan }
 
@@ -8,7 +6,7 @@ public enum DitherMode { Checker, Rib2, Twill, Dot25 }
 
 public readonly record struct SelectionRect(int X, int Y, int W, int H);
 
-/// <summary>Document, undo history and all pixel operations.</summary>
+/// <summary>Document, undo history and all pixel operations (no UI code, so it is tested in NtcWT.Tests).</summary>
 public sealed class Editor
 {
     public PatternDocument Doc { get; private set; }
@@ -31,8 +29,11 @@ public sealed class Editor
     public SelectionRect? Selection { get; set; }
     Design? clipboard;
 
-    readonly List<Design> undo = [];
-    readonly List<Design> redo = [];
+    /// <summary>One undo step: the stitches and the machine settings (F2/F3 changes undo too).</summary>
+    readonly record struct Snapshot(Design Design, MdSettings Settings);
+
+    readonly List<Snapshot> undo = [];
+    readonly List<Snapshot> redo = [];
 
     public event Action? Changed;
 
@@ -83,10 +84,18 @@ public sealed class Editor
 
     static Design Copy(Design d) => new(d.Width, d.Height, (byte[])d.Cells.Clone());
 
+    Snapshot Take() => new(Copy(D), Doc.Settings.Clone());
+
+    void Restore(Snapshot s)
+    {
+        Doc.Settings = s.Settings;
+        SetDesign(s.Design);
+    }
+
     public void PushUndo()
     {
         int max = Width * Height > 1_000_000 ? 5 : 40;
-        undo.Add(Copy(D));
+        undo.Add(Take());
         while (undo.Count > max) undo.RemoveAt(0);
         redo.Clear();
     }
@@ -97,8 +106,8 @@ public sealed class Editor
     public void Undo()
     {
         if (undo.Count == 0) return;
-        redo.Add(Copy(D));
-        SetDesign(undo[^1]);
+        redo.Add(Take());
+        Restore(undo[^1]);
         undo.RemoveAt(undo.Count - 1);
         NotifyChanged();
     }
@@ -106,9 +115,22 @@ public sealed class Editor
     public void Redo()
     {
         if (redo.Count == 0) return;
-        undo.Add(Copy(D));
-        SetDesign(redo[^1]);
+        undo.Add(Take());
+        Restore(redo[^1]);
         redo.RemoveAt(redo.Count - 1);
+        NotifyChanged();
+    }
+
+    /// <summary>
+    /// Machine settings change (F2, F3) as one undo step, including a new pattern size if <paramref name="width"/>
+    /// / <paramref name="height"/> differ from the current one.
+    /// </summary>
+    public void ChangeSettings(Action<MdSettings> apply, int? width = null, int? height = null)
+    {
+        PushUndo();
+        apply(Doc.Settings);
+        int nw = width ?? Width, nh = height ?? Height;
+        if (nw != Width || nh != Height) Resize(nw, nh, undoStep: false);
         NotifyChanged();
     }
 
@@ -170,13 +192,17 @@ public sealed class Editor
         }
     }
 
-    public void Rect(byte[] buf, int x0, int y0, int x1, int y1, byte code, bool filled)
+    /// <summary>Code for a filled area at (x, y): the fill pattern's stitch at that board position, else <paramref name="code"/>.</summary>
+    byte AreaCode(PatternTile? tile, int x, int y, byte code) => tile?.At(Mod(x, Width), Mod(y, Height)) ?? code;
+
+    /// <param name="tile">Filled shapes only: fill with this pattern instead of <paramref name="code"/>.</param>
+    public void Rect(byte[] buf, int x0, int y0, int x1, int y1, byte code, bool filled, PatternTile? tile = null)
     {
         int minX = Math.Min(x0, x1), maxX = Math.Max(x0, x1), minY = Math.Min(y0, y1), maxY = Math.Max(y0, y1);
         if (filled)
         {
             for (int y = minY; y <= maxY; y++)
-                for (int x = minX; x <= maxX; x++) Set(buf, x, y, code);
+                for (int x = minX; x <= maxX; x++) Set(buf, x, y, AreaCode(tile, x, y, code));
             return;
         }
         for (int x = minX; x <= maxX; x++) { Set(buf, x, minY, code); Set(buf, x, maxY, code); }
@@ -188,7 +214,7 @@ public sealed class Editor
     /// box-relative coordinates (-1..1). Outlines keep only stitches with a 4-neighbour outside the shape,
     /// which gives a clean one-stitch edge at any size.
     /// </summary>
-    void BoxShape(byte[] buf, int x0, int y0, int x1, int y1, byte code, bool filled, Func<double, double, bool> inside)
+    void BoxShape(byte[] buf, int x0, int y0, int x1, int y1, byte code, bool filled, Func<double, double, bool> inside, PatternTile? tile = null)
     {
         int minX = Math.Min(x0, x1), maxX = Math.Max(x0, x1), minY = Math.Min(y0, y1), maxY = Math.Max(y0, y1);
         double cx = (minX + maxX + 1) / 2.0, cy = (minY + maxY + 1) / 2.0;
@@ -199,15 +225,16 @@ public sealed class Editor
             for (int x = minX; x <= maxX; x++)
             {
                 if (!In(x, y)) continue;
-                if (filled || !In(x - 1, y) || !In(x + 1, y) || !In(x, y - 1) || !In(x, y + 1)) Set(buf, x, y, code);
+                if (filled) Set(buf, x, y, AreaCode(tile, x, y, code));
+                else if (!In(x - 1, y) || !In(x + 1, y) || !In(x, y - 1) || !In(x, y + 1)) Set(buf, x, y, code);
             }
     }
 
-    public void EllipseBox(byte[] buf, int x0, int y0, int x1, int y1, byte code, bool filled) =>
-        BoxShape(buf, x0, y0, x1, y1, code, filled, (nx, ny) => nx * nx + ny * ny <= 1.0001);
+    public void EllipseBox(byte[] buf, int x0, int y0, int x1, int y1, byte code, bool filled, PatternTile? tile = null) =>
+        BoxShape(buf, x0, y0, x1, y1, code, filled, (nx, ny) => nx * nx + ny * ny <= 1.0001, tile);
 
-    public void DiamondBox(byte[] buf, int x0, int y0, int x1, int y1, byte code) =>
-        BoxShape(buf, x0, y0, x1, y1, code, true, (nx, ny) => Math.Abs(nx) + Math.Abs(ny) <= 1.0001);
+    public void DiamondBox(byte[] buf, int x0, int y0, int x1, int y1, byte code, PatternTile? tile = null) =>
+        BoxShape(buf, x0, y0, x1, y1, code, true, (nx, ny) => Math.Abs(nx) + Math.Abs(ny) <= 1.0001, tile);
 
     // ---- whole-pattern operations ------------------------------------------------------
 
@@ -269,12 +296,12 @@ public sealed class Editor
         NotifyChanged();
     }
 
-    public void Resize(int nw, int nh)
+    public void Resize(int nw, int nh, bool undoStep = true)
     {
         nw = Math.Clamp(nw, 1, 16384);
         nh = Math.Clamp(nh, 1, 65535);
         if (nw == Width && nh == Height) return;
-        PushUndo();
+        if (undoStep) PushUndo();
         var next = Design.Blank(nw, nh);
         for (int y = 0; y < Math.Min(nh, Height); y++)
             Array.Copy(D.Cells, y * Width, next.Cells, y * nw, Math.Min(nw, Width));
@@ -305,12 +332,14 @@ public sealed class Editor
         return true;
     }
 
-    public void FillSelection(byte code)
+    /// <summary>Fills the selected block with <paramref name="code"/>, or with <see cref="FillTile"/> when <paramref name="usePattern"/>.</summary>
+    public bool FillSelection(byte code, bool usePattern = false)
     {
-        if (Selection is not { } s) return;
+        if (Selection is not { } s) return false;
         PushUndo();
-        Rect(D.Cells, s.X, s.Y, s.X + s.W - 1, s.Y + s.H - 1, code, true);
+        Rect(D.Cells, s.X, s.Y, s.X + s.W - 1, s.Y + s.H - 1, code, true, usePattern ? FillTile : null);
         NotifyChanged();
+        return true;
     }
 
     // ---- sample patterns -----------------------------------------------------------------

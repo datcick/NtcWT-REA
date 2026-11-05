@@ -11,6 +11,16 @@ public sealed class AppSettings
     public int AutoSaveIntervalSeconds { get; set; } = 60;
     public bool ShowRulers { get; set; } = true;
 
+    // Window and panel layout, restored on the next start
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
+    public bool ShowPanels { get; set; } = true;
+    /// <summary>Right-hand panel name → expanded.</summary>
+    public Dictionary<string, bool> Panels { get; set; } = [];
+
     static readonly string SettingsDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NtcWT");
     static readonly string SettingsFile = Path.Combine(SettingsDir, "settings.json");

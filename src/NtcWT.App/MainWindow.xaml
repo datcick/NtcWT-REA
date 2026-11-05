@@ -23,6 +23,8 @@
             <DockPanel>
                 <Menu DockPanel.Dock="Left" VerticalAlignment="Center">
                     <MenuItem Header="_ไฟล์">
+                        <MenuItem Header="หน้าแรก (ไฟล์ล่าสุด)" Click="OnShowHome" />
+                        <Separator />
                         <MenuItem Header="ลายใหม่..." InputGestureText="Ctrl+N" Click="OnNew" />
                         <MenuItem Header="เปิดไฟล์..." InputGestureText="Ctrl+O" Click="OnOpen" />
                         <MenuItem x:Name="MenuRecentFiles" Header="ไฟล์ล่าสุด" SubmenuOpened="OnRecentFilesSubmenuOpened" />
@@ -48,6 +50,7 @@
                         <MenuItem Header="คัดลอกบล็อกที่เลือก" InputGestureText="Ctrl+C" Click="OnCopy" />
                         <MenuItem Header="วางที่ตำแหน่งเมาส์" InputGestureText="Ctrl+V" Click="OnPaste" />
                         <MenuItem Header="ลบบล็อกที่เลือก (เป็น MISS)" InputGestureText="Delete" Click="OnDeleteSelection" />
+                        <MenuItem Header="เติมส่วนที่เลือก (สีวาดหรือลวดลาย)" Click="OnFillSelection" />
                         <MenuItem Header="บันทึกส่วนที่เลือกเป็นลวดลาย (ไว้เทสี)" Click="OnSaveSelectionAsTile" />
                         <Separator />
                         <MenuItem Header="เลื่อนลายครึ่งผืน (ตรวจรอยต่อ)" Click="OnShiftHalf" />
@@ -137,24 +140,37 @@
                         <Separator Style="{StaticResource VSep}" Margin="12,9" />
                     </StackPanel>
 
-                    <StackPanel x:Name="FillOptions" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="เทด้วย" Style="{StaticResource Caption}" Margin="0,0,8,0" />
+                    <!-- Fill source: shared by fill, filled shapes and filling the selection -->
+                    <StackPanel x:Name="FillSourceOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="เติมด้วย" Style="{StaticResource Caption}" Margin="0,0,8,0" />
                         <RadioButton x:Name="FillWithColor" GroupName="fillsource" Style="{StaticResource RaisedButton}" Padding="8,0" Margin="0,0,3,0"
-                                     Click="OnFillSource" ToolTip="เทด้วยสีวาด">
+                                     Click="OnFillSource" ToolTip="เติมพื้นที่ด้วยสีวาด">
                             <StackPanel Orientation="Horizontal">
                                 <Border x:Name="FillColorChip" Width="12" Height="12" CornerRadius="3" Margin="0,0,6,0" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" />
                                 <TextBlock Text="สีวาด" />
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="FillWithTile" GroupName="fillsource" Style="{StaticResource RaisedButton}" Padding="8,0"
-                                     Click="OnFillSource" ToolTip="เทด้วยลวดลายที่เลือกในแถบลวดลายทางขวา">
+                                     Click="OnFillSource" ToolTip="เติมพื้นที่ด้วยลวดลายที่เลือกในแถบลวดลายทางขวา">
                             <StackPanel Orientation="Horizontal">
                                 <ContentControl Content="{local:Icon dither, Size=12}" Margin="0,0,6,0" />
                                 <TextBlock Text="ลวดลาย" />
                             </StackPanel>
                         </RadioButton>
-                        <CheckBox x:Name="ChkContiguous" Content="เฉพาะพื้นที่ติดกัน" IsChecked="True" Margin="12,0,0,0" VerticalAlignment="Center"
+                        <Separator Style="{StaticResource VSep}" Margin="12,9" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="ContiguousOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="ChkContiguous" Content="เฉพาะพื้นที่ติดกัน" IsChecked="True" VerticalAlignment="Center"
                                   Click="OnContiguousChanged" ToolTip="ติ๊ก = เทเฉพาะพื้นที่สีเดียวกันที่ติดกัน • ไม่ติ๊ก = เททุกจุดที่เป็นสีนั้นทั้งผืน (ปุ่มลัด A)" />
+                        <Separator Style="{StaticResource VSep}" Margin="12,9" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="SelectOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="เติมส่วนที่เลือก" Click="OnFillSelection" Margin="0,0,4,0"
+                                ToolTip="เติมส่วนที่เลือกทั้งหมดด้วยสีวาดหรือลวดลาย (ตามที่เลือกทางซ้าย)" />
+                        <Button Content="บันทึกเป็นลวดลาย" Click="OnSaveSelectionAsTile"
+                                ToolTip="เก็บส่วนที่เลือกไว้เป็นลวดลายในแถบทางขวา (เหมือนปุ่ม +)" />
                         <Separator Style="{StaticResource VSep}" Margin="12,9" />
                     </StackPanel>
 
@@ -229,7 +245,7 @@
                         </StackPanel>
                     </Expander>
 
-                    <Expander Header="สีด้าย">
+                    <Expander x:Name="ColorsPanel" Header="สีด้าย">
                         <StackPanel>
                             <DockPanel>
                                 <Grid Width="46" Height="40" Margin="0,0,10,0" Cursor="Hand"
@@ -260,7 +276,7 @@
                         </StackPanel>
                     </Expander>
 
-                    <Expander Header="ข้อมูลลาย">
+                    <Expander x:Name="InfoPanel" Header="ข้อมูลลาย">
                         <StackPanel>
                             <Grid x:Name="InfoGrid">
                                 <Grid.ColumnDefinitions>
@@ -278,7 +294,7 @@
                         </StackPanel>
                     </Expander>
 
-                    <Expander Header="มุมมอง">
+                    <Expander x:Name="ViewPanel" Header="มุมมอง">
                         <StackPanel>
                             <CheckBox x:Name="ChkSurround" Content="แสดงลายต่อรอบ 4 ทิศ" IsChecked="True" Click="OnPanelViewOption" Margin="0,3" />
                             <CheckBox x:Name="ChkGrid" Content="เส้นตาราง" IsChecked="True" Click="OnPanelViewOption" Margin="0,3" />
@@ -306,6 +322,17 @@
             <Border x:Name="TopRulerHost" Grid.Row="0" Grid.Column="1" />
             <Border x:Name="LeftRulerHost" Grid.Row="1" Grid.Column="0" />
             <Border x:Name="CanvasHost" Grid.Row="1" Grid.Column="1" />
+            <Border x:Name="HomeHost" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed" />
+
+            <!-- Short confirmation that fades out (saved, exported, pattern added) -->
+            <Border x:Name="Toast" Grid.RowSpan="2" Grid.ColumnSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="0,0,0,28" Padding="14,9" CornerRadius="8" Background="{StaticResource Popup}"
+                    BorderBrush="{StaticResource LineStrong}" BorderThickness="1" IsHitTestVisible="False" Opacity="0" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <ContentControl x:Name="ToastIcon" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ToastText" Margin="8,0,0,0" VerticalAlignment="Center" MaxWidth="560" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Border>
         </Grid>
     </DockPanel>
 </Window>

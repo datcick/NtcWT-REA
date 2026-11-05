@@ -20,7 +20,9 @@ public sealed class PatternBrowser : DockPanel
     const int TileSize = 112, LargeSize = 280;
     const long MaxPreviewBytes = 64L << 20;
     static readonly string[] PatternExts = [".md", ".wac", ".bmp", ".pcx", ".png", ".jpg", ".jpeg", ".gif", ".tif", ".tiff"];
-    static readonly Brush TileBack = new SolidColorBrush(Color.FromRgb(0x0A, 0x0F, 0x1D));
+    // Frozen (Theme brushes are): this class's statics may first be touched on a background thread (Thumbnail),
+    // and an unfrozen brush made there can't be drawn on the UI thread.
+    static readonly Brush TileBack = Theme.Back;
 
     sealed record Entry(string Path, string Name, bool IsFolder);
     sealed record Preview(BitmapSource? Image, string Info, bool Ok);
@@ -243,6 +245,13 @@ public sealed class PatternBrowser : DockPanel
     }
 
     // ---- decoding (runs on a background thread) ----------------------------------------------
+
+    /// <summary>Picture and one-line details of a pattern or image file (cached; safe on any thread, never throws).</summary>
+    public static (BitmapSource? Image, string Info, bool Ok) Thumbnail(string path, int size)
+    {
+        var p = Load(path, size);
+        return (p.Image, p.Info, p.Ok);
+    }
 
     static Preview Load(string path, int size)
     {

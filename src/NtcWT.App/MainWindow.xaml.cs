@@ -121,6 +121,7 @@ public partial class MainWindow : Window
         BuildColorStrip();
         BuildTileStrip();
         ShowToolOptions(editor.Tool);
+        RestoreLayout();
         // The pattern strip scrolls sideways with the mouse wheel (its scroll bar is hidden to fit the bar).
         TileScroll.PreviewMouseWheel += (_, e) =>
         {
@@ -169,6 +170,68 @@ public partial class MainWindow : Window
         };
     }
 
+    // ---- window / panel layout memory and short notices --------------------------------------
+
+    (string Name, Expander Panel)[] PanelExpanders() =>
+        [("preview", PreviewPanel), ("colors", ColorsPanel), ("info", InfoPanel), ("view", ViewPanel)];
+
+    void RestoreLayout()
+    {
+        var s = AppSettings.Current;
+        MenuRuler.IsChecked = s.ShowRulers;
+        MenuPanels.IsChecked = s.ShowPanels;
+        foreach (var (name, panel) in PanelExpanders())
+            if (s.Panels.TryGetValue(name, out bool open)) panel.IsExpanded = open;
+
+        if (s.WindowLeft is double l && s.WindowTop is double t && s.WindowWidth is double w && s.WindowHeight is double h &&
+            w >= MinWidth && h >= MinHeight)
+        {
+            // Only where the title bar is still on a screen (a second monitor may have been unplugged since).
+            var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            if (screen.Contains(new Point(l + 40, t + 10)) && screen.Contains(new Point(l + w - 40, t + 10)))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = l; Top = t; Width = w; Height = h;
+            }
+        }
+        if (s.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    void SaveLayout()
+    {
+        var s = AppSettings.Current;
+        var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        if (!r.IsEmpty && r.Width > 0)
+        {
+            s.WindowLeft = r.Left; s.WindowTop = r.Top; s.WindowWidth = r.Width; s.WindowHeight = r.Height;
+        }
+        s.WindowMaximized = WindowState == WindowState.Maximized;
+        s.ShowPanels = MenuPanels.IsChecked;
+        s.ShowRulers = MenuRuler.IsChecked;
+        foreach (var (name, panel) in PanelExpanders()) s.Panels[name] = panel.IsExpanded;
+        s.Save();
+    }
+
+    int toastGeneration;
+
+    /// <summary>A short notice over the board that fades out by itself (the status bar keeps the full message).</summary>
+    void ShowToast(string text, bool ok = true)
+    {
+        int gen = ++toastGeneration;
+        ToastText.Text = text;
+        ToastText.Foreground = Theme.Text;
+        ToastIcon.Content = Icons.Make(ok ? "saved" : "unsaved", 15);
+        ToastIcon.Foreground = ok ? Theme.Success : Theme.Warning;
+        Toast.Visibility = Visibility.Visible;
+        var fade = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames();
+        fade.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(1, TimeSpan.FromMilliseconds(150)));
+        fade.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(1, TimeSpan.FromMilliseconds(2600)));
+        fade.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(0, TimeSpan.FromMilliseconds(3100)));
+        fade.Completed += (_, _) => { if (gen == toastGeneration) Toast.Visibility = Visibility.Collapsed; };
+        Toast.BeginAnimation(OpacityProperty, fade);
+    }
+
     bool syncingZoom;
 
     void UpdateZoomUi()
@@ -193,7 +256,7 @@ public partial class MainWindow : Window
             // Backups of copies that are still running are not orphans, so a second window never takes the first one's work.
             var (backup, backupFile) = orphans[0];
             string orig = backup.OriginalFilePath != null ? Path.GetFileName(backup.OriginalFilePath) : backup.Settings.PatternName;
-            var r = MessageBox.Show(this,
+            var r = Msg.Show(this,
                 $"พบงานที่บันทึกสำรองอัตโนมัติค้างอยู่จากการใช้งานก่อนหน้า:\n\n" +
                 $"• ลาย: {orig} ({backup.Width} × {backup.Height} เข็ม)\n" +
                 $"• บันทึกเมื่อ: {backup.SavedAt:yyyy-MM-dd HH:mm:ss}\n\n" +
@@ -230,13 +293,60 @@ public partial class MainWindow : Window
         ApplyViewOptions();
         Refresh();
         Say(ready);
+        if (startedWithSample) ShowHome();
     }
+
+    bool startedWithSample;
 
     void LoadInitialSample()
     {
         editor.LoadSample("jacquard-3c");
         editor.Dirty = false;
+        startedWithSample = true;
     }
+
+    // ---- home screen ---------------------------------------------------------------------
+
+    HomeScreen? home;
+
+    void ShowHome()
+    {
+        if (home == null)
+        {
+            home = new HomeScreen();
+            home.NewPattern += () => OnNew(null, null);
+            home.OpenFile += () => OnOpen(null, null);
+            home.Samples += () => OnSamples(this, new RoutedEventArgs());
+            home.Continue += HideHome;
+            home.OpenRecent += path =>
+            {
+                if (!File.Exists(path))
+                {
+                    Msg.Show(this, $"ไม่พบไฟล์ {path}\n(ไฟล์ถูกย้าย/ลบ หรือแฟลชไดรฟ์ไม่ได้เสียบอยู่)", "เปิดไฟล์ไม่สำเร็จ",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (ConfirmDiscard()) OpenPath(path);
+            };
+            HomeHost.Child = home;
+            // Anything that puts a new document on the board (open, new, sample, drop, recovery) leaves the start page.
+            editor.DesignReplaced += HideHome;
+        }
+        home.ShowRecent(AppSettings.Current.RecentFiles);
+        HomeHost.Visibility = Visibility.Visible;
+        Say("หน้าแรก — เลือกไฟล์ล่าสุด เปิดไฟล์ หรือเริ่มลายใหม่ • Esc = ไปที่กระดานวาด");
+    }
+
+    void HideHome()
+    {
+        if (HomeHost.Visibility != Visibility.Visible) return;
+        HomeHost.Visibility = Visibility.Collapsed;
+        canvas.Focus();
+        canvas.FitView();
+        Refresh();
+    }
+
+    void OnShowHome(object sender, RoutedEventArgs e) => ShowHome();
 
     void OnAutoSaveTick(object? sender, EventArgs e)
     {
@@ -396,7 +506,9 @@ public partial class MainWindow : Window
         BrushOptions.Visibility = Show(tool is Tool.Pencil or Tool.Eraser or Tool.Dither);
         DitherOptions.Visibility = Show(tool == Tool.Dither);
         ShapeOptions.Visibility = Show(rect || ellipse);
-        FillOptions.Visibility = Show(tool is Tool.Fill or Tool.Replace);
+        FillSourceOptions.Visibility = Show(tool is Tool.Fill or Tool.Replace or Tool.RectFill or Tool.EllipseFill or Tool.Diamond or Tool.Select);
+        ContiguousOptions.Visibility = Show(tool is Tool.Fill or Tool.Replace);
+        SelectOptions.Visibility = Show(tool == Tool.Select);
         WrapOptions.Visibility = Show(tool is not (Tool.Select or Tool.Picker or Tool.Pan));
         if (rect || ellipse)
         {
@@ -519,7 +631,7 @@ public partial class MainWindow : Window
         delete.Click += (_, _) =>
         {
             string name = tileLibrary.Tiles[index].Name;
-            if (MessageBox.Show(this, $"ลบลวดลาย \"{name}\"?\n(ลายที่เทไปแล้วบนกระดานไม่เปลี่ยน)", "ลบลวดลาย",
+            if (Msg.Show(this, $"ลบลวดลาย \"{name}\"?\n(ลายที่เทไปแล้วบนกระดานไม่เปลี่ยน)", "ลบลวดลาย",
                     MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
             tileLibrary.Remove(index);
             if (selectedTile == index) selectedTile = tileLibrary.Tiles.Count > 0 ? Math.Min(index, tileLibrary.Tiles.Count - 1) : -1;
@@ -536,13 +648,29 @@ public partial class MainWindow : Window
         selectedTile = index;
         fillWithTile = true;
         ApplyFillSource();
-        if (editor.Tool is not (Tool.Fill or Tool.Replace)) SelectTool(lastVariant.GetValueOrDefault(Tool.Fill, Tool.Fill));
+        // Tools that fill an area keep going with the pattern; any other tool switches to the fill tool.
+        bool fillsArea = editor.Tool is Tool.Fill or Tool.Replace or Tool.RectFill or Tool.EllipseFill or Tool.Diamond or Tool.Select;
+        if (!fillsArea) SelectTool(lastVariant.GetValueOrDefault(Tool.Fill, Tool.Fill));
         var t = tileLibrary.Tiles[index];
-        Say($"เทด้วยลวดลาย \"{t.Name}\" ({t.Width}×{t.Height}) — คลิกพื้นที่บนกระดานเพื่อเท");
+        string how = editor.Tool switch
+        {
+            Tool.Select => "กด เติมส่วนที่เลือก เพื่อเติมพื้นที่ที่เลือกด้วยลวดลายนี้",
+            Tool.RectFill or Tool.EllipseFill or Tool.Diamond => "วาดรูปทรงทึบ ข้างในจะเป็นลวดลายนี้",
+            _ => "คลิกพื้นที่บนกระดานเพื่อเท",
+        };
+        Say($"ใช้ลวดลาย \"{t.Name}\" ({t.Width}×{t.Height}) — {how}");
     }
 
     void OnSaveSelectionAsTile(object? sender, RoutedEventArgs? e)
     {
+        // A selection still waiting for its second corner follows the mouse: saving it would take whatever size it
+        // had when the pointer left the board, and the half-made selection would stay stuck on the next click.
+        if (canvas.Anchor != null && editor.Tool == Tool.Select)
+        {
+            canvas.Focus();
+            Say("คลิกมุมที่สองบนกระดานให้การเลือกเสร็จก่อน แล้วกด + อีกครั้ง (Esc = ยกเลิก)");
+            return;
+        }
         var tile = editor.SelectionAsTile(tileLibrary.NextName());
         if (tile == null)
         {
@@ -552,14 +680,21 @@ public partial class MainWindow : Window
         }
         if (tileLibrary.Add(tile) is { } problem)
         {
-            MessageBox.Show(this, problem, "บันทึกลวดลายไม่ได้", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Msg.Show(this, problem, "บันทึกลวดลายไม่ได้", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         selectedTile = tileLibrary.Tiles.Count - 1;
         fillWithTile = true;
         BuildTileStrip();
         TileScroll.ScrollToRightEnd();
-        Say($"บันทึก \"{tile.Name}\" ({tile.Width}×{tile.Height} เข็ม) แล้ว — เลือกเครื่องมือเทสี (G) แล้วคลิกพื้นที่เพื่อเทลวดลายนี้ • คลิกขวาที่ลวดลายเพื่อเปลี่ยนชื่อ/ลบ");
+        // The saved area is done with: clear it and stay on the select tool, so the next drag starts a new pattern.
+        editor.Selection = null;
+        SelectTool(Tool.Select);
+        canvas.Render();
+        canvas.Focus();
+        ShowToast($"บันทึกลวดลาย \"{tile.Name}\" ({tile.Width}×{tile.Height}) แล้ว");
+        Say($"บันทึก \"{tile.Name}\" ({tile.Width}×{tile.Height} เข็ม) แล้ว — เลือกพื้นที่ใหม่เพื่อสร้างลวดลายต่อได้เลย • " +
+            "คลิกลวดลายที่แถบเพื่อเทสี • คลิกขวาที่ลวดลายเพื่อเปลี่ยนชื่อ/ลบ");
     }
 
     /// <summary>
@@ -668,7 +803,15 @@ public partial class MainWindow : Window
     void SelectTool(Tool tool)
     {
         if (tool == Tool.Picker && editor.Tool != Tool.Picker) toolBeforePicker = editor.Tool;
-        if (editor.Tool != tool) canvas.CancelPlacement();
+        bool selectionDropped = false;
+        if (editor.Tool != tool)
+        {
+            canvas.CancelPlacement();
+            // Changing tool ends the selection, finished or still being made (user request): an outline left
+            // on the board under another tool looks like it is still in use.
+            selectionDropped = editor.Selection != null;
+            editor.Selection = null;
+        }
         editor.Tool = tool;
         var group = GroupOf(tool);
         lastVariant[group[0]] = tool;
@@ -682,7 +825,7 @@ public partial class MainWindow : Window
         canvas.Cursor = tool == Tool.Pan ? Cursors.Hand : Cursors.Cross;
         canvas.InvalidateVisual();
         ShowToolOptions(tool);
-        Say(ToolHint(tool));
+        Say((selectionDropped ? "ยกเลิกส่วนที่เลือกแล้ว • " : "") + ToolHint(tool));
     }
 
     // ---- refresh ---------------------------------------------------------------------------
@@ -880,7 +1023,7 @@ public partial class MainWindow : Window
             {
                 if (!File.Exists(p))
                 {
-                    MessageBox.Show(this, $"ไม่พบไฟล์ {p}", "เปิดไฟล์ไม่สำเร็จ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    Msg.Show(this, $"ไม่พบไฟล์ {p}", "เปิดไฟล์ไม่สำเร็จ", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
                 if (!ConfirmDiscard()) return;
@@ -898,7 +1041,7 @@ public partial class MainWindow : Window
     bool ConfirmDiscard()
     {
         if (!editor.Dirty) return true;
-        var r = MessageBox.Show(this, "ลายนี้ยังไม่ได้บันทึก ต้องการบันทึกก่อนหรือไม่?", "NtcWT",
+        var r = Msg.Show(this, "ลายนี้ยังไม่ได้บันทึก ต้องการบันทึกก่อนหรือไม่?", "NtcWT",
             MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         return r switch { MessageBoxResult.Yes => Save(editor.FilePath), MessageBoxResult.No => true, _ => false };
     }
@@ -987,7 +1130,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or MdFormatException or NotSupportedException or ArgumentException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, $"เปิดไฟล์ {Path.GetFileName(path)} ไม่ได้:\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Warning);
+            Msg.Show(this, $"เปิดไฟล์ {Path.GetFileName(path)} ไม่ได้:\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1058,7 +1201,7 @@ public partial class MainWindow : Window
         catch (ArgumentException) { return true; } // network paths and the like
         string name = Path.GetFileName(path);
         if (!removable || (name.Length <= 11 && name.All(c => c is > ' ' and <= '~'))) return true;
-        return MessageBox.Show(this,
+        return Msg.Show(this,
             $"กำลังบันทึกลงแฟลชไดรฟ์ด้วยชื่อ {name}\n\n" +
             "ชื่อไฟล์สำหรับเครื่องทอควรเป็นภาษาอังกฤษ/ตัวเลข ไม่มีช่องว่าง และยาวไม่เกิน 11 ตัวอักษรรวม .MD (เช่น ARGYLE01.MD) " +
             "ไม่เช่นนั้นเครื่องอาจอ่านชื่อไฟล์ไม่ได้\n\nบันทึกด้วยชื่อนี้ต่อหรือไม่?",
@@ -1100,11 +1243,12 @@ public partial class MainWindow : Window
             }
             Say($"{(asCopy ? "บันทึกสำเนา" : "บันทึก")} {Path.GetFileName(path)} แล้ว ({result.FileBytes.Length:N0} bytes, " +
                 $"เขียนลงไดรฟ์และตรวจไฟล์แล้ว) → {Path.GetDirectoryName(path)}{nameNote}");
+            ShowToast($"{(asCopy ? "บันทึกสำเนา" : "บันทึก")} {Path.GetFileName(path)} แล้ว");
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or MdFormatException or ArgumentException)
         {
-            MessageBox.Show(this, $"บันทึกไม่สำเร็จ (ไฟล์เดิมไม่ถูกแตะต้อง):\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Error);
+            Msg.Show(this, $"บันทึกไม่สำเร็จ (ไฟล์เดิมไม่ถูกแตะต้อง):\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
         }
     }
@@ -1191,10 +1335,11 @@ public partial class MainWindow : Window
             };
             File.WriteAllBytes(dlg.FileName, bytes);
             Say($"ส่งออก {Path.GetFileName(dlg.FileName)} แล้ว ({bytes.Length:N0} bytes)");
+            ShowToast($"ส่งออก {Path.GetFileName(dlg.FileName)} แล้ว");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, $"ส่งออกไม่สำเร็จ:\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Error);
+            Msg.Show(this, $"ส่งออกไม่สำเร็จ:\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1252,6 +1397,7 @@ public partial class MainWindow : Window
         }
         autoSaveTimer.Stop();
         AutoSaveStore.Default.Clear();
+        SaveLayout();
     }
 
     void OnExit(object sender, RoutedEventArgs e) => Close();
@@ -1282,6 +1428,18 @@ public partial class MainWindow : Window
         Say(editor.Paste(x, y) ? $"วางที่ ({Editor.Mod(x, editor.Width)}, {Editor.Mod(y, editor.Height)})" : "ยังไม่มีบล็อกที่คัดลอก");
     }
 
+    void OnFillSelection(object? sender, RoutedEventArgs? e)
+    {
+        if (!editor.FillSelection(editor.ActiveCode, usePattern: editor.FillTile != null))
+        {
+            SelectTool(Tool.Select);
+            Say("เลือกพื้นที่ก่อน (คลิกมุมหนึ่ง แล้วคลิกอีกมุม) แล้วกด เติมส่วนที่เลือก");
+            return;
+        }
+        canvas.Focus();
+        Say(editor.FillTile is { } t ? $"เติมส่วนที่เลือกด้วยลวดลาย \"{t.Name}\" แล้ว" : $"เติมส่วนที่เลือกด้วยสีรหัส {editor.ActiveCode} แล้ว");
+    }
+
     void OnDeleteSelection(object? sender, RoutedEventArgs? e)
     {
         if (editor.Selection == null) return;
@@ -1304,7 +1462,7 @@ public partial class MainWindow : Window
 
     void OnClear(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "ล้างทั้งผืนเป็น MISS (รหัส 9)?", "NtcWT", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        if (Msg.Show(this, "ล้างทั้งผืนเป็น MISS (รหัส 9)?", "NtcWT", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         editor.Clear();
         Say("ล้างกระดานแล้ว");
     }
@@ -1424,12 +1582,14 @@ public partial class MainWindow : Window
         sb.AppendLine("   Ctrl+C / V   คัดลอก / วางที่ตำแหน่งเมาส์ • Delete ลบบล็อก");
         sb.AppendLine("   F1 ปุ่มลัด • F2 ตั้งค่าเครื่อง • F3 Feeder • F4 ตรวจสอบ");
         sb.AppendLine("   USB: เปิด = Ctrl+O แล้วเลือกไดรฟ์ 🔌 USB • บันทึก = Ctrl+Shift+S แล้วเลือกไดรฟ์ USB");
-        MessageBox.Show(this, sb.ToString(), "ปุ่มลัด");
+        Msg.Show(this, sb.ToString(), "ปุ่มลัด", mono: true);
     }
 
     void OnAbout(object sender, RoutedEventArgs e) =>
-        MessageBox.Show(this, "NtcWT Pattern Studio สำหรับ Windows\n\nออกแบบลายและส่งออกไฟล์ .MD / .WAC ให้เครื่องทอ PaiLung NTC\n" +
-                              "ตัวเข้ารหัสไฟล์ตรวจสอบกับไฟล์ต้นฉบับแล้วตรงกันทุกไบต์", "เกี่ยวกับ NtcWT");
+        Msg.Show(this, $"NtcWT Pattern Studio สำหรับ Windows — เวอร์ชัน {Theme.Version}\n\n" +
+                       "ออกแบบลายและส่งออกไฟล์ .MD / .WAC ให้เครื่องทอ PaiLung NTC\n" +
+                       "ตัวเข้ารหัสไฟล์ตรวจสอบกับไฟล์ต้นฉบับแล้วตรงกันทุกไบต์\n\n" +
+                       "แจ้งปัญหา: บอกเลขเวอร์ชันนี้ด้วย (กด Ctrl+C เพื่อคัดลอกข้อความนี้)", "เกี่ยวกับ NtcWT", MessageBoxButton.OK, MessageBoxImage.Information);
 
     // ---- keyboard ------------------------------------------------------------------------
 
@@ -1484,6 +1644,9 @@ public partial class MainWindow : Window
             case Key.F3: OnFeeders(null, null); break;
             case Key.F4: OnValidate(null, null); break;
             case Key.Delete: OnDeleteSelection(null, null); break;
+            case Key.Escape when HomeHost.Visibility == Visibility.Visible:
+                HideHome();
+                break;
             case Key.Escape:
                 if (!canvas.CancelPlacement() && editor.Selection != null)
                 {

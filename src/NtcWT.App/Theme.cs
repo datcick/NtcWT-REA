@@ -50,6 +50,10 @@ public static class Theme
     public static readonly SolidColorBrush Success = B(0x4ADE80);
     public static readonly SolidColorBrush SuccessSoft = B(0x16331F);
 
+    /// <summary>Program version from the project file (e.g. "1.1.0").</summary>
+    public static string Version { get; } =
+        System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
+
     public static readonly FontFamily UiFont = new("Segoe UI, Leelawadee UI, Tahoma");
     public static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Leelawadee UI");
 

@@ -67,7 +67,14 @@ public sealed class PreviewPane : FrameworkElement
         InvalidateVisual();
     }
 
-    static readonly Pen TilePen = new(new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)), 1);
+    static readonly Pen TilePen = MakeTilePen();
+
+    static Pen MakeTilePen()
+    {
+        var p = new Pen(new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)), 1);
+        p.Freeze(); // shared by every preview; frozen = usable from any thread
+        return p;
+    }
 
     protected override void OnRender(DrawingContext dc)
     {

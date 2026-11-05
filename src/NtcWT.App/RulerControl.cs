@@ -16,11 +16,13 @@ public sealed class RulerControl : FrameworkElement
     readonly PatternCanvas canvas;
 
     static readonly Brush RulerBackground = Theme.Panel;
-    static readonly Pen BorderPen = new(Theme.Border, 1);
-    static readonly Pen MinorTickPen = new(Theme.BorderStrong, 1);
-    static readonly Pen MajorTickPen = new(Theme.TextMuted, 1);
-    static readonly Pen SeamTickPen = new(Theme.Accent, 1.5);
-    static readonly Pen MarkerPen = new(Theme.Danger, 1.5);
+    static readonly Pen BorderPen = Frozen(new(Theme.Border, 1));
+    static readonly Pen MinorTickPen = Frozen(new(Theme.BorderStrong, 1));
+    static readonly Pen MajorTickPen = Frozen(new(Theme.TextMuted, 1));
+    static readonly Pen SeamTickPen = Frozen(new(Theme.Accent, 1.5));
+    static readonly Pen MarkerPen = Frozen(new(Theme.Danger, 1.5));
+
+    static Pen Frozen(Pen p) { p.Freeze(); return p; }
     static readonly Brush TextBrush = Theme.TextSecondary;
     static readonly Typeface Font = new(Theme.UiFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 

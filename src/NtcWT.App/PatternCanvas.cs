@@ -328,10 +328,11 @@ public sealed class PatternCanvas : FrameworkElement
         {
             case Tool.Line: Editor.Line(buf, a.X, a.Y, b.X, b.Y, code); break;
             case Tool.Rect: Editor.Rect(buf, a.X, a.Y, b.X, b.Y, code, false); break;
-            case Tool.RectFill: Editor.Rect(buf, a.X, a.Y, b.X, b.Y, code, true); break;
+            // Filled shapes take the fill source of the options bar: drawing colour, or the chosen pattern (FillTile).
+            case Tool.RectFill: Editor.Rect(buf, a.X, a.Y, b.X, b.Y, code, true, Editor.FillTile); break;
             case Tool.Ellipse: Editor.EllipseBox(buf, a.X, a.Y, b.X, b.Y, code, false); break;
-            case Tool.EllipseFill: Editor.EllipseBox(buf, a.X, a.Y, b.X, b.Y, code, true); break;
-            case Tool.Diamond: Editor.DiamondBox(buf, a.X, a.Y, b.X, b.Y, code); break;
+            case Tool.EllipseFill: Editor.EllipseBox(buf, a.X, a.Y, b.X, b.Y, code, true, Editor.FillTile); break;
+            case Tool.Diamond: Editor.DiamondBox(buf, a.X, a.Y, b.X, b.Y, code, Editor.FillTile); break;
         }
     }
 
@@ -372,7 +373,9 @@ public sealed class PatternCanvas : FrameworkElement
         StopEdgeScroll();
         if (Editor.Tool == Tool.Select)
         {
-            var s = Editor.Selection!.Value;
+            // From the click itself, not the last mouse-move: a click with no move before it must still select the area.
+            var s = new SelectionRect(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(b.X - a.X) + 1, Math.Abs(b.Y - a.Y) + 1);
+            Editor.Selection = s;
             Message?.Invoke($"เลือกบล็อก {s.W}×{s.H} — Ctrl+C คัดลอก • Ctrl+V วาง • Delete ลบ • Esc ยกเลิก");
             Render();
             return;

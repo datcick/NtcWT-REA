@@ -71,7 +71,7 @@ static class Ui
     public static bool ReadInt(string text, int min, int max, string what, out int value)
     {
         if (int.TryParse(text.Trim(), out value) && value >= min && value <= max) return true;
-        MessageBox.Show($"{what} ต้องเป็นตัวเลข {min:N0}..{max:N0}", "ค่าไม่ถูกต้อง", MessageBoxButton.OK, MessageBoxImage.Warning);
+        Msg.Show($"{what} ต้องเป็นตัวเลข {min:N0}..{max:N0}", "ค่าไม่ถูกต้อง", MessageBoxButton.OK, MessageBoxImage.Warning);
         return false;
     }
 
@@ -129,7 +129,7 @@ public sealed class TextDialog : Window
                 {
                     Value = box.Text.Trim();
                     if (Value.Length > 0) return true;
-                    MessageBox.Show(this, "ใส่ชื่อก่อน", title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    Msg.Show(this, "ใส่ชื่อก่อน", title, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return false;
                 }),
             },
@@ -209,7 +209,7 @@ public sealed class HeaderNameDialog : Window
                     if (string.IsNullOrEmpty(n)) n = "PATTERN.MD";
                     if (n.Any(c => c > 0x7e || c < 0x20))
                     {
-                        MessageBox.Show(this, "ชื่อลายต้องเป็นตัวอักษรภาษาอังกฤษ/ตัวเลขเท่านั้น (เครื่องอ่านภาษาไทยไม่ได้)", "ค่าไม่ถูกต้อง");
+                        Msg.Show(this, "ชื่อลายต้องเป็นตัวอักษรภาษาอังกฤษ/ตัวเลขเท่านั้น (เครื่องอ่านภาษาไทยไม่ได้)", "ค่าไม่ถูกต้อง");
                         return false;
                     }
                     HeaderName = MdSettings.ToHeaderName(n);
@@ -369,7 +369,7 @@ public sealed class ImportImageDialog : Window
 
                     if (AllowedCodes.Count == 0)
                     {
-                        MessageBox.Show(this, "ต้องเลือกอย่างน้อย 1 สี", "ไม่มีสีที่เลือก", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        Msg.Show(this, "ต้องเลือกอย่างน้อย 1 สี", "ไม่มีสีที่เลือก", MessageBoxButton.OK, MessageBoxImage.Warning);
                         return false;
                     }
 
@@ -521,21 +521,26 @@ public sealed class MachineWindow : Window
                     if (pn.Length == 0) pn = "PATTERN.MD";
                     if (pn.Any(c => c > 0x7e || c < 0x20))
                     {
-                        MessageBox.Show(this, "ชื่อลายต้องเป็นตัวอักษรภาษาอังกฤษ/ตัวเลขเท่านั้น (เครื่องอ่านภาษาไทยไม่ได้)", "ค่าไม่ถูกต้อง");
+                        Msg.Show(this, "ชื่อลายต้องเป็นตัวอักษรภาษาอังกฤษ/ตัวเลขเท่านั้น (เครื่องอ่านภาษาไทยไม่ได้)", "ค่าไม่ถูกต้อง");
                         return false;
                     }
                     if (pn != s.PatternName) editor.HeaderNameExplicit = true; // typed by the user: keep it on first save
-                    s.PatternName = pn;
-                    s.Mode = mode.SelectedIndex + 1;
-                    s.Gauge = g;
-                    s.Needles = n;
-                    if (s.FeederCount != f) s.HeaderCField = 0;
-                    s.FeederCount = f;
-                    s.KnitTran = knitTran.SelectedIndex + 1;
-                    s.ThreeFourWay = fourWay.SelectedIndex + 1;
-                    s.SlvEnabled = slv.IsChecked == true;
-                    s.SlvValue = sv;
-                    if (w != editor.Width || h != editor.Height) editor.Resize(w, h);
+                    int newMode = mode.SelectedIndex + 1, newKnitTran = knitTran.SelectedIndex + 1, newFourWay = fourWay.SelectedIndex + 1;
+                    bool newSlv = slv.IsChecked == true;
+                    // One undo step for the settings and the size together (Ctrl+Z after OK puts both back).
+                    editor.ChangeSettings(st =>
+                    {
+                        st.PatternName = pn;
+                        st.Mode = newMode;
+                        st.Gauge = g;
+                        st.Needles = n;
+                        if (st.FeederCount != f) st.HeaderCField = 0;
+                        st.FeederCount = f;
+                        st.KnitTran = newKnitTran;
+                        st.ThreeFourWay = newFourWay;
+                        st.SlvEnabled = newSlv;
+                        st.SlvValue = sv;
+                    }, w, h);
                     return true;
                 }),
             },
@@ -616,7 +621,7 @@ public sealed class FeederWindow : Window
         quick.Click += (_, _) =>
         {
             for (int f = 0; f < feeders; f++) { knit[f] = 1u << (f % bits); tuck[f] = 0; }
-            s.KnitMasks = knit; s.TuckMasks = tuck;
+            editor.ChangeSettings(st => { st.KnitMasks = knit; st.TuckMasks = tuck; });
             DialogResult = true;
         };
 
@@ -636,8 +641,7 @@ public sealed class FeederWindow : Window
                 quick,
                 Ui.Buttons(this, () =>
                 {
-                    s.KnitMasks = knit;
-                    s.TuckMasks = tuck;
+                    editor.ChangeSettings(st => { st.KnitMasks = knit; st.TuckMasks = tuck; });
                     return true;
                 }),
             },
