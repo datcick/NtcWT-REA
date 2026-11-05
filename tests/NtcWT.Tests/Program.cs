@@ -504,6 +504,26 @@ Test("Editor: opening another document clears undo (no undoing into the previous
     Check(!e.CanUndo && !e.CanRedo && e.Selection == null, "history cleared");
 });
 
+Test("Editor: a picture is stamped at its own size; the board keeps its size, the overflow is cut, transparent cells stay", () =>
+{
+    var e = NewEditor(4, 3);
+    e.WrapAround = true; // even with wrap on, an imported picture must not wrap round
+    var pic = new Design(3, 2, [1, 2, 3,
+                                4, 5, 6]);
+    bool[] keep = [true, false, true, true, true, true]; // the 2 is transparent
+    int n = e.Stamp(pic, keep, 2, 1);
+    Check(e.Width == 4 && e.Height == 3, "board size unchanged");
+    Check(n == 3, $"written {n}");
+    Same([9, 9, 9, 9,
+          9, 9, 1, 9,
+          9, 9, 4, 5], e.D.Cells, "placed at (2,1), cut at the right edge, transparent cell left alone");
+    Check(e.Selection == new SelectionRect(2, 1, 2, 2), $"selection {e.Selection}");
+    e.Undo();
+    Check(e.D.Cells.All(c => c == 9), "one undo step");
+    Check(e.Paste(0, 0), "the picture is on the clipboard for Ctrl+V");
+    Check(e.Stamp(pic, null, 10, 10) == 0, "fully outside: nothing written");
+});
+
 Test("Editor: switching documents keeps each one's stitches, file, unsaved state and undo history", () =>
 {
     var e = NewEditor(2, 1, 1, 1);

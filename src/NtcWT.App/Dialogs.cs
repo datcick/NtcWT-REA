@@ -229,9 +229,17 @@ public sealed class ImportImageDialog : Window
     public bool SmoothScaling { get; private set; }
     public List<byte> AllowedCodes { get; } = [];
 
-    public ImportImageDialog(string imagePath, int origW, int origH, MdSettings settings)
+    const int PreviewSize = 300;
+
+    /// <param name="bgra">The picture's pixels (origW × origH, 4 bytes each), for the live preview.</param>
+    /// <param name="placeOn">
+    /// Import onto the current pattern instead of opening as a new one: the picture keeps its own size
+    /// (1 pixel = 1 stitch), only the colours are chosen. Gives the pattern size and where the picture's corner goes.
+    /// </param>
+    public ImportImageDialog(string imagePath, int origW, int origH, MdSettings settings, byte[] bgra,
+        (int Width, int Height, int AtX, int AtY)? placeOn = null)
     {
-        Ui.Dialog(this, "นำเข้ารูปภาพ (Import Image)", 490);
+        Ui.Dialog(this, placeOn != null ? "นำเข้ารูปภาพลงในลายนี้ (ขนาดจริง)" : "เปิดรูปภาพเป็นลายใหม่", 830);
         string fileName = System.IO.Path.GetFileName(imagePath);
 
         int initW = origW;
@@ -331,7 +339,7 @@ public sealed class ImportImageDialog : Window
                 Margin = new Thickness(6),
                 Children =
                 {
-                    new TextBlock { Text = $"ขนาดภาพต้นฉบับ: {origW} × {origH} พิกเซล", Foreground = Brushes.DimGray, Margin = new Thickness(0, 0, 0, 6) },
+                    new TextBlock { Text = $"ขนาดภาพต้นฉบับ: {origW} × {origH} พิกเซล", Foreground = Theme.TextSecondary, Margin = new Thickness(0, 0, 0, 6) },
                     new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = "กว้าง: ", VerticalAlignment = VerticalAlignment.Center }, txtW, new TextBlock { Text = "  สูง: ", VerticalAlignment = VerticalAlignment.Center }, txtH, chkAspect } },
                     btnFitNeedles,
                     chkSmooth,
@@ -350,14 +358,86 @@ public sealed class ImportImageDialog : Window
             },
         };
 
+        // Live preview of the stitches the import will make (recomputed shortly after any change of size,
+        // smoothing or colours; worked out at screen size, so a big pattern previews quickly).
+        var previewImage = new Image { Width = PreviewSize, Height = PreviewSize, Stretch = Stretch.None };
+        RenderOptions.SetBitmapScalingMode(previewImage, BitmapScalingMode.NearestNeighbor);
+        var previewNote = new TextBlock { Foreground = Theme.TextSecondary, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Width = PreviewSize };
+        var previewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        void UpdatePreview()
+        {
+            previewTimer.Stop();
+            if (!int.TryParse(txtW.Text.Trim(), out int w) || !int.TryParse(txtH.Text.Trim(), out int h) || w < 1 || h < 1 || w > 16384 || h > 65535)
+            {
+                previewNote.Text = "ใส่ขนาด 1–16,384 × 1–65,535";
+                return;
+            }
+            var allowed = colorBoxes.Select((cb, i) => (cb, i)).Where(x => x.cb.IsChecked == true).Select(x => (byte)x.i).ToList();
+            if (allowed.Count == 0) { previewNote.Text = "เลือกสีอย่างน้อย 1 สี"; return; }
+            double fit = Math.Min(1.0, Math.Min((double)PreviewSize / w, (double)PreviewSize / h));
+            int pw = Math.Max(1, (int)(w * fit)), ph = Math.Max(1, (int)(h * fit));
+            var cells = ImageCodecs.FromBgra(pw, ph, ImageCodecs.ResizeBgra(origW, origH, bgra, pw, ph, chkSmooth.IsChecked == true), allowed);
+            // Small patterns are enlarged by whole stitches so each stitch is visible.
+            int k = Math.Max(1, Math.Min(PreviewSize / pw, PreviewSize / ph));
+            var shown = PatternThumbnail.Render(cells, pw * k, ph * k);
+            var bmp = System.Windows.Media.Imaging.BitmapSource.Create(shown.Width, shown.Height, 96, 96, PixelFormats.Bgr32, null, shown.Pixels, shown.Width * 4);
+            previewImage.Source = bmp;
+            previewNote.Text = fit < 1
+                ? $"ลาย {w:N0} × {h:N0} เข็ม — ภาพนี้ย่อให้ดู (1 จุด ≈ {1 / fit:0.#} เข็ม)"
+                : $"ลาย {w:N0} × {h:N0} เข็ม" + (k > 1 ? $" — ขยาย {k} เท่าให้เห็นแต่ละเข็ม" : "");
+        }
+        previewTimer.Tick += (_, _) => UpdatePreview();
+        void Later() { previewTimer.Stop(); previewTimer.Start(); }
+        txtW.TextChanged += (_, _) => Later();
+        txtH.TextChanged += (_, _) => Later();
+        chkSmooth.Click += (_, _) => Later();
+        foreach (var cb in colorBoxes) { cb.Checked += (_, _) => Later(); cb.Unchecked += (_, _) => Later(); }
+        Loaded += (_, _) => UpdatePreview();
+
+        var previewGroup = new GroupBox
+        {
+            Header = "ตัวอย่างผลลัพธ์",
+            Margin = new Thickness(10, 4, 0, 6),
+            Content = new StackPanel
+            {
+                Margin = new Thickness(6),
+                Children =
+                {
+                    new Border { Width = PreviewSize + 2, Height = PreviewSize + 2, Background = Theme.Back, BorderBrush = Theme.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = previewImage },
+                    previewNote,
+                },
+            },
+        };
+
+        if (placeOn is { } p)
+        {
+            // Real size: nothing to scale, so size, aspect, fit-to-needles and smoothing don't apply.
+            txtW.Text = origW.ToString();
+            txtH.Text = origH.ToString();
+            txtW.IsEnabled = txtH.IsEnabled = false;
+            chkAspect.Visibility = btnFitNeedles.Visibility = chkSmooth.Visibility = Visibility.Collapsed;
+            chkSmooth.IsChecked = false;
+            bool bigger = origW > p.Width || origH > p.Height;
+            sizeGroup.Header = "ขนาดจริง (1 พิกเซล = 1 เข็ม)";
+            ((StackPanel)sizeGroup.Content).Children.Add(new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0),
+                Foreground = bigger ? Theme.Warning : Theme.TextSecondary,
+                Text = $"วางลงในลายปัจจุบัน ({p.Width:N0} × {p.Height:N0} เข็ม — ขนาดลายไม่เปลี่ยน)\n" +
+                       "กด \"วางลงในลาย\" แล้วรูปจะติดกับเมาส์ — คลิกบนลายตรงจุดที่จะวาง (Esc = ยกเลิก)\n" +
+                       (bigger ? "⚠ รูปใหญ่กว่าลาย ส่วนที่เกินขอบจะถูกตัด\n" : "") +
+                       "ส่วนโปร่งใสของรูปไม่ทับลายเดิม • ต้องการลายใหม่ขนาดเท่ารูป: ใช้ ไฟล์ › เปิด (Ctrl+O) แทน",
+            });
+        }
+
+        var leftColumn = new StackPanel { Width = 470, Children = { sizeGroup, colorGroup } };
         Content = new StackPanel
         {
             Margin = new Thickness(10),
             Children =
             {
                 new TextBlock { Text = $"นำเข้ารูป: {fileName}", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) },
-                sizeGroup,
-                colorGroup,
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { leftColumn, previewGroup } },
                 Ui.Buttons(this, () =>
                 {
                     if (!Ui.ReadInt(txtW.Text, 1, 16384, "ความกว้าง", out int w) ||
@@ -377,7 +457,7 @@ public sealed class ImportImageDialog : Window
                     TargetH = h;
                     SmoothScaling = chkSmooth.IsChecked == true;
                     return true;
-                }, "นำเข้าลาย"),
+                }, placeOn != null ? "วางลงในลาย" : "สร้างลาย"),
             },
         };
     }

@@ -20,7 +20,8 @@ public partial class MainWindow
         public string Id = Guid.NewGuid().ToString("N");
         /// <summary>The document while the tab is in the background; null for the tab on the board (it lives in the editor).</summary>
         public Editor.DocumentState? Stored;
-        public int CamX, CamY, Zoom;
+        public int CamX, CamY;
+        public double Zoom;
         /// <summary>Bumped on every change, compared with <see cref="SavedVersion"/> to know what the session must rewrite.</summary>
         public long Version, SavedVersion = -1;
         /// <summary>The start-up sample nobody has touched: the next open/new pattern takes its place instead of a new tab.</summary>

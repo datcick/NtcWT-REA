@@ -42,11 +42,13 @@ public sealed class RulerControl : FrameworkElement
 
         dc.DrawRectangle(RulerBackground, null, new Rect(0, 0, w, h));
 
-        int zoom = canvas.Zoom;
+        double zoom = canvas.Zoom;
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         double pxPerStitch = zoom / dpi;
 
-        int step = zoom >= 14 ? 5 : zoom >= 8 ? 10 : zoom >= 4 ? 20 : zoom >= 2 ? 50 : 100;
+        // Labelled ticks about every 50–100 screen pixels, also when zoomed out to several stitches per pixel.
+        int step = zoom >= 14 ? 5 : zoom >= 8 ? 10 : zoom >= 4 ? 20 : zoom >= 2 ? 50 : zoom >= 1 ? 100
+                 : zoom >= 1.0 / 2 ? 200 : zoom >= 1.0 / 4 ? 500 : zoom >= 1.0 / 8 ? 1000 : 2000;
         int minorStep = step >= 50 ? 10 : step >= 20 ? 5 : 1;
 
         if (Orientation == RulerOrientation.Horizontal)

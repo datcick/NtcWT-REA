@@ -45,7 +45,47 @@ public sealed class PatternCanvas : FrameworkElement
         t is Tool.Line or Tool.Rect or Tool.RectFill or Tool.Ellipse or Tool.EllipseFill or Tool.Diamond or Tool.Select;
 
     public Editor Editor { get; }
-    public int Zoom { get; private set; } = 12;
+    /// <summary>
+    /// Screen pixels per stitch. Below 1 the board is zoomed out further than one pixel per stitch (1/2 = one pixel
+    /// shows 2 stitches), so wide patterns — up to 16,384 stitches — still fit on the screen.
+    /// </summary>
+    public double Zoom { get; private set; } = 12;
+
+    /// <summary>Zoom steps for +/−, the mouse wheel and the slider (fractions show several stitches per pixel).</summary>
+    public static readonly double[] ZoomLevels =
+        [1.0 / 16, 1.0 / 12, 1.0 / 8, 1.0 / 6, 1.0 / 4, 1.0 / 3, 1.0 / 2, 1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40];
+
+    /// <summary>Position of the current zoom on <see cref="ZoomLevels"/> (nearest step).</summary>
+    public int ZoomIndex
+    {
+        get
+        {
+            int best = 0;
+            for (int i = 1; i < ZoomLevels.Length; i++)
+                if (Math.Abs(Math.Log(ZoomLevels[i] / Zoom)) < Math.Abs(Math.Log(ZoomLevels[best] / Zoom))) best = i;
+            return best;
+        }
+    }
+
+    /// <summary>Next zoom step in (<paramref name="direction"/> &gt; 0) or out, keeping the stitch under <paramref name="anchor"/>.</summary>
+    public void ZoomStep(int direction, Point? anchor = null) =>
+        SetZoom(ZoomLevels[Math.Clamp(ZoomIndex + Math.Sign(direction), 0, ZoomLevels.Length - 1)], anchor);
+
+    /// <summary>
+    /// One zoom step in or out: above 1 px per stitch by about 1/<paramref name="fraction"/> of the current zoom (fine
+    /// steps), at or below 1 along <see cref="ZoomLevels"/> (1/2, 1/3, 1/4 … stitches per pixel).
+    /// </summary>
+    public void ZoomBy(int direction, int fraction, Point? anchor = null)
+    {
+        if (Zoom < 1 || (Zoom <= 1 && direction < 0)) ZoomStep(direction, anchor);
+        else SetZoom(Zoom + direction * Math.Max(1, Math.Floor(Zoom / fraction)), anchor);
+    }
+
+    /// <summary>"12 px ต่อเข็ม" or "1 px ต่อ 4 เข็ม".</summary>
+    public string ZoomText => Zoom >= 1 ? $"{Zoom:0} px ต่อเข็ม" : $"1 px ต่อ {1 / Zoom:0} เข็ม";
+
+    /// <summary>Stitches per screen pixel when zoomed out below 1 px per stitch (1 otherwise).</summary>
+    int StitchesPerPixel => Zoom >= 1 ? 1 : (int)Math.Round(1 / Zoom);
     public int CamX { get; set; }
     public int CamY { get; set; }
     public bool ShowGrid { get; set; } = true;
@@ -100,9 +140,61 @@ public sealed class PatternCanvas : FrameworkElement
         editor.DesignReplaced += OnDesignReplaced;
     }
 
+    // ---- a picture floating under the mouse (Import), placed with a click ------------------------
+
+    Design? floating;
+    bool[]? floatingKeep;
+    int floatX, floatY;
+    Action<int, int, int>? floatingPlaced;
+
+    public bool IsPlacingPicture => floating != null;
+
+    /// <summary>
+    /// The picture follows the mouse (its top-left stitch at the pointer) drawn over the pattern; a left click puts it
+    /// there with <see cref="Editor.Stamp"/>, Esc or a right click drops it. Panning and zooming still work meanwhile.
+    /// <paramref name="placed"/> gets the corner and the number of stitches written.
+    /// </summary>
+    public void BeginPlacePicture(Design picture, bool[]? keep, Action<int, int, int> placed)
+    {
+        CancelPlacement();
+        floating = picture;
+        floatingKeep = keep;
+        floatingPlaced = placed;
+        var p = IsMouseOver ? ToWorld(Mouse.GetPosition(this)) : (CamX, CamY);
+        (floatX, floatY) = p;
+        edgeTimer.Start();
+        Focus();
+        Render();
+    }
+
+    /// <summary>Code shown at a board stitch: the floating picture's where it covers (and isn't transparent).</summary>
+    byte FloatingCode(int x, int y, byte under)
+    {
+        if (floating is not { } f) return under;
+        int sx = x - floatX, sy = y - floatY;
+        if ((uint)sx >= (uint)f.Width || (uint)sy >= (uint)f.Height) return under;
+        int i = sy * f.Width + sx;
+        return floatingKeep == null || floatingKeep[i] ? f.Cells[i] : under;
+    }
+
+    bool CancelPicture()
+    {
+        if (floating == null) return false;
+        floating = null;
+        floatingKeep = null;
+        floatingPlaced = null;
+        StopEdgeScroll();
+        Render();
+        return true;
+    }
+
     /// <summary>A preview or stroke built on the old cells array must not outlive it (it may have another size).</summary>
     void OnDesignReplaced()
     {
+        if (floating != null) Message?.Invoke("ยกเลิกการวางรูป เพราะลายถูกเปลี่ยน");
+        floating = null;
+        floatingKeep = null;
+        floatingPlaced = null;
         if (Anchor != null) Message?.Invoke($"ยกเลิก{ToolNames.Name(Editor.Tool)}ที่ยังวาดไม่เสร็จ เพราะลายถูกเปลี่ยน");
         Anchor = null;
         PreviewCells = null;
@@ -118,9 +210,12 @@ public sealed class PatternCanvas : FrameworkElement
 
     // ---- view ------------------------------------------------------------------------------
 
-    public void SetZoom(int zoom, Point? anchor = null)
+    public void SetZoom(double zoom, Point? anchor = null)
     {
-        zoom = Math.Clamp(zoom, 1, 40);
+        zoom = Math.Clamp(zoom, ZoomLevels[0], ZoomLevels[^1]);
+        // Below 1 only whole "stitches per pixel" are drawn: snap to 1/n.
+        if (zoom < 1) zoom = 1.0 / Math.Round(1 / zoom);
+        else zoom = Math.Round(zoom);
         if (zoom == Zoom) return;
         // Keep the stitch under the mouse in place while zooming.
         var p = anchor ?? new Point(ActualWidth / 2, ActualHeight / 2);
@@ -141,8 +236,8 @@ public sealed class PatternCanvas : FrameworkElement
 
     public void CenterOn(int x, int y)
     {
-        int visCols = Math.Max(1, (int)(ActualWidth * Dpi) / Zoom);
-        int visRows = Math.Max(1, (int)(ActualHeight * Dpi) / Zoom);
+        int visCols = Math.Max(1, (int)(ActualWidth * Dpi / Zoom));
+        int visRows = Math.Max(1, (int)(ActualHeight * Dpi / Zoom));
         CamX = x - visCols / 2;
         CamY = y - visRows / 2;
         ViewMoved();
@@ -158,19 +253,21 @@ public sealed class PatternCanvas : FrameworkElement
 
     public void CenterView()
     {
-        int visCols = Math.Max(1, (int)(ActualWidth * Dpi) / Zoom);
-        int visRows = Math.Max(1, (int)(ActualHeight * Dpi) / Zoom);
+        int visCols = Math.Max(1, (int)(ActualWidth * Dpi / Zoom));
+        int visRows = Math.Max(1, (int)(ActualHeight * Dpi / Zoom));
         CamX = (Editor.Width - visCols) / 2;
         CamY = (Editor.Height - visRows) / 2;
         ViewMoved();
     }
 
-    /// <summary>Largest zoom that shows the whole pattern, then centred.</summary>
+    /// <summary>Largest zoom step that shows the whole pattern (zooming out below 1 px per stitch if needed), centred.</summary>
     public void FitView()
     {
         if (ActualWidth <= 0) return;
-        int fit = (int)Math.Min(ActualWidth * Dpi / (Editor.Width + 4), ActualHeight * Dpi / (Editor.Height + 4));
-        Zoom = Math.Clamp(fit, 1, 24);
+        double fit = Math.Min(ActualWidth * Dpi / (Editor.Width + 4), ActualHeight * Dpi / (Editor.Height + 4));
+        double best = ZoomLevels[0];
+        foreach (double z in ZoomLevels) if (z <= fit && z <= 24) best = z;
+        Zoom = best;
         CenterView();
     }
 
@@ -183,6 +280,7 @@ public sealed class PatternCanvas : FrameworkElement
             LastWorld = (wx, wy);
             CursorMoved?.Invoke(Editor.Mod(wx, Editor.Width), Editor.Mod(wy, Editor.Height));
             ViewChanged?.Invoke();
+            if (floating != null) (floatX, floatY) = (wx, wy); // the picture stays under the pointer while the view moves
             if (Anchor != null) { UpdatePlacement(wx, wy); return; }
             if (drawing) { StrokeTo(wx, wy); return; }
         }
@@ -202,8 +300,14 @@ public sealed class PatternCanvas : FrameworkElement
             pixels = new int[vw * vh];
         }
 
-        int W = Editor.Width, H = Editor.Height, scale = Zoom;
+        int W = Editor.Width, H = Editor.Height;
         var cells = PreviewCells ?? Editor.D.Cells;
+        if (Zoom < 1)
+        {
+            RenderZoomedOut(vw, vh, W, H, cells);
+            return;
+        }
+        int scale = (int)Zoom;
         bool grid = ShowGrid && scale >= 4;
 
         // Per-column lookups are the same for every row.
@@ -250,13 +354,54 @@ public sealed class PatternCanvas : FrameworkElement
                     color = MinorGrid;
                 else
                 {
-                    byte code = cells[rowStart + wx];
+                    byte code = master ? FloatingCode(worldX, worldY, cells[rowStart + wx]) : cells[rowStart + wx];
                     color = !master && DimSurround ? ColorArgbDim[code] : ColorArgb[code];
                 }
                 pixels[rowOut + px] = color;
             }
         }
         bitmap.WritePixels(new Int32Rect(0, 0, vw, vh), pixels, vw * 4, 0);
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Zoomed out below one pixel per stitch: each screen pixel shows the first of the n×n stitches it covers.
+    /// No grid at this size; the pattern's edge and the repeat seams are still marked.
+    /// </summary>
+    void RenderZoomedOut(int vw, int vh, int W, int H, byte[] cells)
+    {
+        int n = StitchesPerPixel;
+        static bool Crosses(int start, int n, int line) => start <= line && line < start + n;
+
+        for (int py = 0; py < vh; py++)
+        {
+            int worldY = CamY + py * n, rowOut = py * vw;
+            bool inY = worldY + n > 0 && worldY < H;
+            if (!Surround && !inY) { Array.Fill(pixels, Outside, rowOut, vw); continue; }
+            int wy = Editor.Mod(worldY, H), rowStart = wy * W;
+            bool edgeY = Crosses(worldY, n, 0) || Crosses(worldY, n, H - 1);
+            bool seamY = Surround && Crosses(wy, n, 0);
+            for (int px = 0; px < vw; px++)
+            {
+                int worldX = CamX + px * n;
+                bool inX = worldX + n > 0 && worldX < W;
+                if (!Surround && !inX) { pixels[rowOut + px] = Outside; continue; }
+                int wx = Editor.Mod(worldX, W);
+                bool master = inX && inY;
+                int color;
+                if (master && (edgeY || Crosses(worldX, n, 0) || Crosses(worldX, n, W - 1)))
+                    color = MasterBorder;
+                else if ((seamY || (Surround && Crosses(wx, n, 0))) && ((px + py) & 4) == 0)
+                    color = TileSeam;
+                else
+                {
+                    byte code = master ? FloatingCode(worldX, worldY, cells[rowStart + wx]) : cells[rowStart + wx];
+                    color = !master && DimSurround ? ColorArgbDim[code] : ColorArgb[code];
+                }
+                pixels[rowOut + px] = color;
+            }
+        }
+        bitmap!.WritePixels(new Int32Rect(0, 0, vw, vh), pixels, vw * 4, 0);
         InvalidateVisual();
     }
 
@@ -278,7 +423,13 @@ public sealed class PatternCanvas : FrameworkElement
         if (bitmap == null) return;
         dc.DrawImage(bitmap, new Rect(0, 0, ActualWidth, ActualHeight));
 
-        if (Editor.Selection is { } s) dc.DrawRectangle(null, SelectionPen, CellRect(s.X, s.Y, s.W, s.H));
+        if (Editor.Selection is { } s && floating == null) dc.DrawRectangle(null, SelectionPen, CellRect(s.X, s.Y, s.W, s.H));
+        if (floating is { } f)
+        {
+            var fr = CellRect(floatX, floatY, f.Width, f.Height);
+            dc.DrawRectangle(null, HoverShadow, fr);
+            dc.DrawRectangle(null, SelectionPen, fr);
+        }
 
         if (Anchor is { } a)
         {
@@ -395,6 +546,11 @@ public sealed class PatternCanvas : FrameworkElement
     /// <summary>Drops a shape that is being placed. Returns false if there was none.</summary>
     public bool CancelPlacement()
     {
+        if (CancelPicture())
+        {
+            Message?.Invoke("ยกเลิกการวางรูปแล้ว");
+            return true;
+        }
         if (Anchor == null) return false;
         if (Editor.Tool == Tool.Select) Editor.Selection = null;
         Anchor = null;
@@ -422,6 +578,20 @@ public sealed class PatternCanvas : FrameworkElement
     {
         Focus();
         var (wx, wy) = ToWorld(e.GetPosition(this));
+
+        // A floating picture is put down with a left click, whatever the tool (Space/middle button still pan).
+        if (floating is { } picture && e.ChangedButton == MouseButton.Left && !spaceDown)
+        {
+            var keep = floatingKeep;
+            var placed = floatingPlaced;
+            floating = null;
+            floatingKeep = null;
+            floatingPlaced = null;
+            StopEdgeScroll();
+            int written = Editor.Stamp(picture, keep, wx, wy);
+            placed?.Invoke(wx, wy, written);
+            return;
+        }
 
         if (e.ChangedButton == MouseButton.Middle || spaceDown || Editor.Tool == Tool.Pan)
         {
@@ -506,12 +676,18 @@ public sealed class PatternCanvas : FrameworkElement
             var p = e.GetPosition(this);
             CamX = panCamX - (int)((p.X - panStart.X) * Dpi / Zoom);
             CamY = panCamY - (int)((p.Y - panStart.Y) * Dpi / Zoom);
+            if (floating != null) (floatX, floatY) = ToWorld(p);
             Render();
             return;
         }
         if (!moved) return;
 
-        if (Anchor != null)
+        if (floating != null)
+        {
+            (floatX, floatY) = (wx, wy);
+            Render();
+        }
+        else if (Anchor != null)
         {
             if (e.LeftButton == MouseButtonState.Pressed) anchorDragged = true;
             UpdatePlacement(wx, wy);
@@ -554,10 +730,10 @@ public sealed class PatternCanvas : FrameworkElement
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
-        int step = Math.Max(1, 60 / Zoom) * Math.Sign(e.Delta);
+        int step = (int)Math.Max(1, 60 / Zoom) * Math.Sign(e.Delta);
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) PanBy(-step, 0);
         else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) PanBy(0, -step);
-        else SetZoom(Zoom + (e.Delta > 0 ? 1 : -1) * Math.Max(1, Zoom / 6), e.GetPosition(this));
+        else ZoomBy(e.Delta > 0 ? 1 : -1, 6, e.GetPosition(this));
         e.Handled = true;
     }
 
@@ -565,19 +741,19 @@ public sealed class PatternCanvas : FrameworkElement
 
     void StopEdgeScroll()
     {
-        if (!drawing && Anchor == null) edgeTimer.Stop();
+        if (!drawing && Anchor == null && floating == null) edgeTimer.Stop();
     }
 
     void OnEdgeTick(object? sender, EventArgs e)
     {
-        if ((!drawing && Anchor == null) || panning || spaceDown || !IsVisible) return;
+        if ((!drawing && Anchor == null && floating == null) || panning || spaceDown || !IsVisible) return;
         var p = Mouse.GetPosition(this);
         // Only scroll while the pointer is inside the canvas near an edge, not when it has left for the toolbar.
         if (p.X < 0 || p.Y < 0 || p.X > ActualWidth || p.Y > ActualHeight) return;
         int dx = p.X < EdgeBand ? -1 : p.X > ActualWidth - EdgeBand ? 1 : 0;
         int dy = p.Y < EdgeBand ? -1 : p.Y > ActualHeight - EdgeBand ? 1 : 0;
         if (dx == 0 && dy == 0) return;
-        int step = Math.Max(1, 6 / Zoom);
+        int step = (int)Math.Max(1, 6 / Zoom);
         PanBy(dx * step, dy * step);
     }
 }

@@ -17,6 +17,7 @@ public sealed class HomeScreen : Border
     public event Action? NewPattern;
     public event Action? OpenFile;
     public event Action? Samples;
+    public event Action? ImportImage;
     public event Action? Continue;
 
     readonly WrapPanel recents = new();
@@ -34,6 +35,7 @@ public sealed class HomeScreen : Border
         var actions = new WrapPanel { Margin = new Thickness(0, 22, 0, 0) };
         actions.Children.Add(Action("new", "ลายใหม่", "กำหนดขนาดแล้วเริ่มวาด", () => NewPattern?.Invoke()));
         actions.Children.Add(Action("open", "เปิดไฟล์", ".MD .WAC หรือรูปภาพ (รวมจาก USB)", () => OpenFile?.Invoke()));
+        actions.Children.Add(Action("image", "เปิดรูปภาพเป็นลาย", "PNG, JPG, BMP … ลายใหม่ขนาดเท่ารูป", () => ImportImage?.Invoke()));
         actions.Children.Add(Action("dither", "ลายตัวอย่าง", "Jacquard, Argyle, Houndstooth ...", () => Samples?.Invoke()));
         actions.Children.Add(Action("pencil", "วาดบนกระดานเลย", "ใช้ลายตัวอย่างที่เปิดอยู่", () => Continue?.Invoke()));
 

@@ -13,7 +13,8 @@ public sealed class SessionTab
     public bool HeaderNameExplicit { get; set; }
     public int CamX { get; set; }
     public int CamY { get; set; }
-    public int Zoom { get; set; }
+    /// <summary>Screen pixels per stitch (below 1 = zoomed out; 0 = fit the window).</summary>
+    public double Zoom { get; set; }
 
     /// <summary>True when the tab's stitches are in their own file (unsaved work); else it reopens <see cref="FilePath"/>.</summary>
     public bool HasContent { get; set; }

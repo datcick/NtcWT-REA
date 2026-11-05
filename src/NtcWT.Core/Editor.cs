@@ -366,6 +366,34 @@ public sealed class Editor
         return true;
     }
 
+    /// <summary>
+    /// Puts <paramref name="picture"/> onto the board at its own size (1 cell = 1 stitch) with its top-left corner at
+    /// (<paramref name="atX"/>, <paramref name="atY"/>). The board keeps its size: what falls outside is cut off (never
+    /// wrapped round, unlike drawing). Cells where <paramref name="keep"/> is false (transparent in the picture) are left
+    /// as they were. One undo step; the placed area becomes the selection and the clipboard, so Ctrl+V puts it
+    /// elsewhere too. Returns the number of stitches written.
+    /// </summary>
+    public int Stamp(Design picture, bool[]? keep, int atX, int atY)
+    {
+        int x0 = Math.Max(0, atX), y0 = Math.Max(0, atY);
+        int x1 = Math.Min(Width, atX + picture.Width), y1 = Math.Min(Height, atY + picture.Height);
+        if (x0 >= x1 || y0 >= y1) return 0;
+        PushUndo();
+        int written = 0;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                int i = (y - atY) * picture.Width + (x - atX);
+                if (keep != null && !keep[i]) continue;
+                D.Cells[y * Width + x] = picture.Cells[i];
+                written++;
+            }
+        clipboard = picture;
+        Selection = new SelectionRect(x0, y0, x1 - x0, y1 - y0);
+        NotifyChanged();
+        return written;
+    }
+
     public bool Paste(int atX, int atY)
     {
         if (clipboard is not { } c) return false;

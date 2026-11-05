@@ -26,7 +26,8 @@
                         <MenuItem Header="หน้าแรก (ไฟล์ล่าสุด)" Click="OnShowHome" />
                         <Separator />
                         <MenuItem Header="ลายใหม่ (แท็บใหม่)..." InputGestureText="Ctrl+N" Click="OnNew" />
-                        <MenuItem Header="เปิดไฟล์ (แท็บใหม่)..." InputGestureText="Ctrl+O" Click="OnOpen" />
+                        <MenuItem Header="เปิดไฟล์ลายหรือรูปภาพ (แท็บใหม่)..." InputGestureText="Ctrl+O" Click="OnOpen" />
+                        <MenuItem Header="นำเข้ารูปภาพลงในลายนี้ (ขนาดจริง)..." InputGestureText="Ctrl+I" Click="OnImportImage" />
                         <MenuItem x:Name="MenuRecentFiles" Header="ไฟล์ล่าสุด" SubmenuOpened="OnRecentFilesSubmenuOpened" />
                         <MenuItem Header="ลายตัวอย่าง..." Click="OnSamples" />
                         <Separator />
@@ -88,6 +89,7 @@
                     <Separator Style="{StaticResource VSep}" />
                     <Button Style="{StaticResource IconButton}" Content="{local:Icon new}" Click="OnNew" ToolTip="ลายใหม่ (Ctrl+N)" />
                     <Button Style="{StaticResource IconButton}" Content="{local:Icon open}" Click="OnOpen" ToolTip="เปิดไฟล์ (Ctrl+O) — เปิดจาก USB: เลือกไดรฟ์ USB ทางซ้ายของหน้าต่าง" />
+                    <Button Style="{StaticResource IconButton}" Content="{local:Icon image}" Click="OnImportImage" ToolTip="นำเข้ารูปภาพลงในลายนี้ ขนาดจริง 1 พิกเซล = 1 เข็ม ขนาดลายไม่เปลี่ยน (Ctrl+I)&#x0a;ต้องการลายใหม่ขนาดเท่ารูป: เปิดไฟล์ (Ctrl+O)" />
                     <Button Style="{StaticResource IconButton}" Content="{local:Icon save}" Click="OnSave" ToolTip="บันทึก (Ctrl+S) — บันทึกลง USB: ไฟล์ › บันทึกเป็น แล้วเลือกไดรฟ์ USB" />
                     <Separator Style="{StaticResource VSep}" />
                     <Button Style="{StaticResource IconButton}" Content="{local:Icon undo}" Click="OnUndo" ToolTip="ย้อนกลับ (Ctrl+Z)" />
@@ -205,7 +207,7 @@
                         <TextBlock x:Name="SavedText" Margin="5,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <Button Style="{StaticResource IconButton}" Content="{local:Icon zoom-out, Size=14}" Click="OnZoomOut" MinHeight="22" MinWidth="24" Padding="4,2" ToolTip="ย่อ (-)" />
-                    <Slider x:Name="ZoomSlider" Width="110" Minimum="1" Maximum="40" Value="12" Margin="2,0" ToolTip="ซูม (ล้อเมาส์ หรือ + / -)" />
+                    <Slider x:Name="ZoomSlider" Width="110" Minimum="0" Maximum="22" Value="15" SmallChange="1" LargeChange="1" IsSnapToTickEnabled="True" TickFrequency="1" Margin="2,0" ToolTip="ซูม (ล้อเมาส์ หรือ + / -)" />
                     <Button Style="{StaticResource IconButton}" Content="{local:Icon zoom-in, Size=14}" Click="OnZoomIn" MinHeight="22" MinWidth="24" Padding="4,2" ToolTip="ขยาย (+)" />
                     <TextBlock x:Name="StatusZoom" Style="{StaticResource Caption}" Width="44" TextAlignment="Right" />
                     <Button Style="{StaticResource IconButton}" Content="{local:Icon fit, Size=14}" Click="OnFit" MinHeight="22" MinWidth="24" Padding="4,2" Margin="4,0,0,0" ToolTip="พอดีหน้าจอ (0)" />

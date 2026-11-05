@@ -108,7 +108,8 @@ public partial class MainWindow : Window
         ZoomSlider.ValueChanged += (_, e) =>
         {
             if (syncingZoom) return;
-            canvas.SetZoom((int)Math.Round(e.NewValue));
+            // The slider walks the zoom steps (1/16 … 40 px per stitch), so it reaches the zoomed-out views too.
+            canvas.SetZoom(PatternCanvas.ZoomLevels[(int)Math.Round(e.NewValue)]);
             UpdateZoomUi();
         };
 
@@ -232,10 +233,12 @@ public partial class MainWindow : Window
     void UpdateZoomUi()
     {
         syncingZoom = true;
-        ZoomSlider.Value = canvas.Zoom;
+        ZoomSlider.Maximum = PatternCanvas.ZoomLevels.Length - 1;
+        ZoomSlider.Value = canvas.ZoomIndex;
         syncingZoom = false;
-        StatusZoom.Text = $"{canvas.Zoom * 100 / 12}%";
-        ZoomSlider.ToolTip = $"ซูม {canvas.Zoom} px ต่อเข็ม (ล้อเมาส์ หรือ + / -)";
+        double pct = canvas.Zoom * 100 / 12;
+        StatusZoom.Text = pct >= 10 ? $"{pct:0}%" : $"{pct:0.#}%";
+        ZoomSlider.ToolTip = $"ซูม {canvas.ZoomText} (ล้อเมาส์ หรือ + / -)";
     }
 
     void OnLoaded(object sender, RoutedEventArgs e)
@@ -280,6 +283,7 @@ public partial class MainWindow : Window
             home.NewPattern += () => OnNew(null, null);
             home.OpenFile += () => OnOpen(null, null);
             home.Samples += () => OnSamples(this, new RoutedEventArgs());
+            home.ImportImage += OnOpenImage; // from the start page a picture makes a new pattern (there is nothing to import into)
             home.Continue += HideHome;
             home.OpenRecent += path =>
             {
@@ -998,6 +1002,96 @@ public partial class MainWindow : Window
         return r switch { MessageBoxResult.Yes => Save(editor.FilePath), MessageBoxResult.No => true, _ => false };
     }
 
+    internal const string ImageFilter = "รูปภาพ|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.pcx|ทุกไฟล์|*.*";
+
+    /// <summary>Picture → a new pattern in its own tab, sized to the picture to start with (same as opening it).</summary>
+    void OnOpenImage()
+    {
+        string? start = AppSettings.Current.LastImageFolder;
+        if (start == null || !Directory.Exists(start)) start = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        var dlg = new OpenFileDialog { Title = "เปิดรูปภาพเป็นลายใหม่", Filter = ImageFilter, InitialDirectory = start };
+        if (dlg.ShowDialog(this) != true) return;
+        AppSettings.Current.LastImageFolder = Path.GetDirectoryName(dlg.FileName);
+        AppSettings.Current.Save();
+        OpenPath(dlg.FileName);
+    }
+
+    /// <summary>Pixels of a picture file as BGRA (PCX through our decoder, everything else through Windows).</summary>
+    static (int Width, int Height, byte[] Bgra) DecodePicture(string ext, byte[] bytes)
+    {
+        if (ext == ".pcx")
+        {
+            var pcx = ImageCodecs.DecodePcx(bytes);
+            var px = new byte[pcx.Width * pcx.Height * 4];
+            for (int i = 0; i < pcx.Cells.Length; i++)
+            {
+                var (r, g, b) = Palette.Rgb(pcx.Cells[i]);
+                px[i * 4] = b; px[i * 4 + 1] = g; px[i * 4 + 2] = r; px[i * 4 + 3] = 255;
+            }
+            return (pcx.Width, pcx.Height, px);
+        }
+        using var ms = new MemoryStream(bytes);
+        var frame = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+        var bgra = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+        var pixels = new byte[bgra.PixelWidth * bgra.PixelHeight * 4];
+        bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
+        return (bgra.PixelWidth, bgra.PixelHeight, pixels);
+    }
+
+    /// <summary>
+    /// Picture onto the current pattern at its own size (1 pixel = 1 stitch): the pattern keeps its size, the picture
+    /// goes at the top-left of what is on screen, transparent pixels leave the stitches under them, and anything past
+    /// the pattern's edge is cut off. Ctrl+Z undoes it; Ctrl+V puts another copy at the mouse.
+    /// (To make a new pattern the size of a picture, open the picture instead: Ctrl+O.)
+    /// </summary>
+    void OnImportImage(object? sender, RoutedEventArgs? e)
+    {
+        string? start = AppSettings.Current.LastImageFolder;
+        if (start == null || !Directory.Exists(start)) start = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        var dlg = new OpenFileDialog { Title = "นำเข้ารูปภาพลงในลายนี้ (ขนาดจริง)", Filter = ImageFilter, InitialDirectory = start };
+        if (dlg.ShowDialog(this) != true) return;
+        AppSettings.Current.LastImageFolder = Path.GetDirectoryName(dlg.FileName);
+        AppSettings.Current.Save();
+        string path = dlg.FileName, ext = Path.GetExtension(path).ToLowerInvariant();
+        try
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            if (ext is ".md" or ".wac" || (ext.Length == 0 && PatternThumbnail.LooksLikePattern(bytes)))
+            {
+                OpenPath(path); // a pattern file picked here (ทุกไฟล์) simply opens in its own tab
+                return;
+            }
+            var (w, h, bgra) = DecodePicture(ext, bytes);
+
+            var importDlg = new ImportImageDialog(path, w, h, editor.Doc.Settings, bgra, placeOn: (editor.Width, editor.Height, 0, 0)) { Owner = this };
+            if (importDlg.ShowDialog() != true) return;
+
+            var picture = ImageCodecs.FromBgra(w, h, bgra, importDlg.AllowedCodes);
+            // Mostly transparent pixels (PNG/GIF) leave the pattern under them as it is.
+            var keep = new bool[w * h];
+            bool anyTransparent = false;
+            for (int i = 0; i < keep.Length; i++) { keep[i] = bgra[i * 4 + 3] >= 128; anyTransparent |= !keep[i]; }
+
+            // The picture now follows the mouse; a click on the board puts it there (see PatternCanvas.BeginPlacePicture).
+            HideHome();
+            string name = Path.GetFileName(path);
+            canvas.BeginPlacePicture(picture, anyTransparent ? keep : null, (x, y, written) =>
+            {
+                bool cut = x < 0 || y < 0 || x + w > editor.Width || y + h > editor.Height;
+                Say($"วาง {name} ขนาดจริง {w}×{h} เข็ม ที่ X {x}, Y {y} ({written:N0} เข็ม)" +
+                    (cut ? " — ส่วนที่เกินขอบลายถูกตัด" : "") + " • Ctrl+Z = ยกเลิก • Ctrl+V = วางอีกครั้งที่ตำแหน่งเมาส์");
+                ShowToast($"วาง {name} แล้ว");
+            });
+            Say($"{name} {w}×{h} เข็ม ติดอยู่กับเมาส์ — คลิกบนลายตรงจุดที่จะวาง (มุมซ้ายบนของรูปอยู่ที่ปลายเมาส์) • " +
+                "ล้อเมาส์ซูม / Space+ลาก เลื่อนจอได้ • Esc หรือคลิกขวา = ยกเลิก");
+        }
+        catch (Exception ex) when (ex is IOException or MdFormatException or NotSupportedException or ArgumentException
+                                       or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or OverflowException)
+        {
+            Msg.Show(this, $"นำเข้า {Path.GetFileName(path)} ไม่ได้:\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     void OnOpen(object? sender, RoutedEventArgs? e)
     {
         // Opens in a new tab: the work on the board stays open.
@@ -1040,39 +1134,13 @@ public partial class MainWindow : Window
             }
             else
             {
+                // Opening a picture = a new pattern the size the user chooses (the picture's size to start with).
+                // (Importing instead places it on the current pattern at its own size: OnImportImage.)
                 var s = editor.Doc.Settings.CloneForNewDesign();
-                // Determine original width and height
-                int origW = 0, origH = 0;
-                byte[] bgraBytes;
-
-                if (ext == ".pcx")
-                {
-                    var pcx = ImageCodecs.DecodePcx(bytes);
-                    origW = pcx.Width;
-                    origH = pcx.Height;
-                    bgraBytes = new byte[origW * origH * 4];
-                    for (int i = 0; i < pcx.Cells.Length; i++)
-                    {
-                        var (r, g, b) = Palette.Rgb(pcx.Cells[i]);
-                        bgraBytes[i * 4] = b;
-                        bgraBytes[i * 4 + 1] = g;
-                        bgraBytes[i * 4 + 2] = r;
-                        bgraBytes[i * 4 + 3] = 255;
-                    }
-                }
-                else
-                {
-                    using var ms = new MemoryStream(bytes);
-                    var frame = BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
-                    var bgra = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-                    origW = bgra.PixelWidth;
-                    origH = bgra.PixelHeight;
-                    bgraBytes = new byte[origW * origH * 4];
-                    bgra.CopyPixels(bgraBytes, origW * 4, 0);
-                }
+                var (origW, origH, bgraBytes) = DecodePicture(ext, bytes);
 
                 // Show Import Options dialog (asking dimensions, scaling, and allowed palette codes)
-                var importDlg = new ImportImageDialog(path, origW, origH, s) { Owner = this };
+                var importDlg = new ImportImageDialog(path, origW, origH, s, bgraBytes) { Owner = this };
                 if (importDlg.ShowDialog() != true) return;
 
                 byte[] scaledBgra = ImageCodecs.ResizeBgra(origW, origH, bgraBytes, importDlg.TargetW, importDlg.TargetH, importDlg.SmoothScaling);
@@ -1437,16 +1505,16 @@ public partial class MainWindow : Window
 
     void OnZoomIn(object? sender, RoutedEventArgs? e)
     {
-        canvas.SetZoom(canvas.Zoom + Math.Max(1, canvas.Zoom / 4));
+        canvas.ZoomBy(1, 4);
         UpdateZoomUi();
-        Say($"ซูม {canvas.Zoom} px/เข็ม");
+        Say($"ซูม {canvas.ZoomText}");
     }
 
     void OnZoomOut(object? sender, RoutedEventArgs? e)
     {
-        canvas.SetZoom(canvas.Zoom - Math.Max(1, canvas.Zoom / 4));
+        canvas.ZoomBy(-1, 4);
         UpdateZoomUi();
-        Say($"ซูม {canvas.Zoom} px/เข็ม");
+        Say($"ซูม {canvas.ZoomText}" + (canvas.Zoom < 1 ? " — ย่อจนเห็นทั้งผืน (ไม่แสดงเส้นตาราง)" : ""));
     }
 
     void OnFit(object? sender, RoutedEventArgs? e)
@@ -1593,6 +1661,7 @@ public partial class MainWindow : Window
                     Say("ยกเลิกการเลือก");
                     break;
                 case Key.W: CloseTab(activeTab); break;
+                case Key.I: OnImportImage(null, null); break;
                 case Key.Tab when tabs.Count > 1:
                     SwitchToTab((activeTab + (shift ? tabs.Count - 1 : 1)) % tabs.Count);
                     break;
