@@ -30,10 +30,11 @@ public sealed class Editor
     Design? clipboard;
 
     /// <summary>One undo step: the stitches and the machine settings (F2/F3 changes undo too).</summary>
-    readonly record struct Snapshot(Design Design, MdSettings Settings);
+    internal readonly record struct Snapshot(Design Design, MdSettings Settings);
 
-    readonly List<Snapshot> undo = [];
-    readonly List<Snapshot> redo = [];
+    // Not readonly: switching tabs swaps in the other document's history (SwitchTo).
+    List<Snapshot> undo = [];
+    List<Snapshot> redo = [];
 
     public event Action? Changed;
 
@@ -71,6 +72,50 @@ public sealed class Editor
         Dirty = false;
         DesignReplaced?.Invoke();
         Changed?.Invoke();
+    }
+
+    // ---- several open documents (tabs) ------------------------------------------------------
+
+    /// <summary>
+    /// Everything that belongs to one open document: the pattern, its file, unsaved state, selection and its own
+    /// undo/redo history. Drawing settings (tool, colours, brush) are not in it — they stay the same across tabs.
+    /// </summary>
+    public sealed class DocumentState
+    {
+        internal PatternDocument Doc = null!;
+        internal string? FilePath;
+        internal bool Dirty, HeaderNameExplicit;
+        internal SelectionRect? Selection;
+        internal List<Snapshot> Undo = [], Redo = [];
+
+        public PatternDocument Document => Doc;
+        public string? Path => FilePath;
+        public bool IsDirty => Dirty;
+        public bool NameExplicit => HeaderNameExplicit;
+    }
+
+    /// <summary>A document that is not on the board yet (a tab opened in the background).</summary>
+    public static DocumentState NewDocument(PatternDocument doc, string? path, bool dirty = false, bool? headerNameExplicit = null) =>
+        new() { Doc = doc, FilePath = path, Dirty = dirty, HeaderNameExplicit = headerNameExplicit ?? path != null };
+
+    /// <summary>Puts <paramref name="next"/> on the board and returns the document that was there, untouched.</summary>
+    public DocumentState SwitchTo(DocumentState next)
+    {
+        var current = new DocumentState
+        {
+            Doc = Doc, FilePath = FilePath, Dirty = Dirty, HeaderNameExplicit = HeaderNameExplicit,
+            Selection = Selection, Undo = undo, Redo = redo,
+        };
+        Doc = next.Doc;
+        FilePath = next.FilePath;
+        Dirty = next.Dirty;
+        HeaderNameExplicit = next.HeaderNameExplicit;
+        Selection = next.Selection;
+        undo = next.Undo;
+        redo = next.Redo;
+        DesignReplaced?.Invoke();
+        Changed?.Invoke();
+        return current;
     }
 
     public void SetDesign(Design d)

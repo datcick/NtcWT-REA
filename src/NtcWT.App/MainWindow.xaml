@@ -25,8 +25,8 @@
                     <MenuItem Header="_ไฟล์">
                         <MenuItem Header="หน้าแรก (ไฟล์ล่าสุด)" Click="OnShowHome" />
                         <Separator />
-                        <MenuItem Header="ลายใหม่..." InputGestureText="Ctrl+N" Click="OnNew" />
-                        <MenuItem Header="เปิดไฟล์..." InputGestureText="Ctrl+O" Click="OnOpen" />
+                        <MenuItem Header="ลายใหม่ (แท็บใหม่)..." InputGestureText="Ctrl+N" Click="OnNew" />
+                        <MenuItem Header="เปิดไฟล์ (แท็บใหม่)..." InputGestureText="Ctrl+O" Click="OnOpen" />
                         <MenuItem x:Name="MenuRecentFiles" Header="ไฟล์ล่าสุด" SubmenuOpened="OnRecentFilesSubmenuOpened" />
                         <MenuItem Header="ลายตัวอย่าง..." Click="OnSamples" />
                         <Separator />
@@ -41,7 +41,8 @@
                             <MenuItem Header="ไฟล์ .PCX (ZSoft)" Tag="PCX" Click="OnExport" />
                         </MenuItem>
                         <Separator />
-                        <MenuItem Header="ออกจากโปรแกรม" Click="OnExit" />
+                        <MenuItem Header="ปิดแท็บนี้" InputGestureText="Ctrl+W" Click="OnCloseTab" />
+                        <MenuItem Header="ออกจากโปรแกรม (งานที่เปิดอยู่จะกลับมาครั้งหน้า)" Click="OnExit" />
                     </MenuItem>
                     <MenuItem Header="_แก้ไข">
                         <MenuItem Header="ย้อนกลับ (Undo)" InputGestureText="Ctrl+Z" Click="OnUndo" />
@@ -304,6 +305,18 @@
             </ScrollViewer>
         </Border>
 
+        <!-- Document tabs above the drawing area -->
+        <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Height="34" Padding="6,4,6,0">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="{local:Icon add, Size=14}" Click="OnNewTab"
+                        MinHeight="26" VerticalAlignment="Center" Margin="4,0,0,4" ToolTip="ลายใหม่ในแท็บใหม่ (Ctrl+N)" />
+                <ScrollViewer x:Name="TabScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="TabStrip" Orientation="Horizontal" />
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
         <!-- Drawing area with rulers -->
         <Grid x:Name="CanvasArea" Background="{StaticResource Back}">
             <Grid.RowDefinitions>
@@ -334,5 +347,6 @@
                 </StackPanel>
             </Border>
         </Grid>
+        </DockPanel>
     </DockPanel>
 </Window>

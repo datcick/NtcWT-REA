@@ -94,7 +94,8 @@ public sealed class AutoSaveStore
             && int.TryParse(stem.AsSpan(Prefix.Length), out int pid) && isRunning(pid);
     }
 
-    static bool IsProgramRunning(int pid)
+    /// <summary>Whether another copy of this program runs with this process id (shared with <see cref="SessionStore"/>).</summary>
+    internal static bool IsProgramRunning(int pid)
     {
         try
         {

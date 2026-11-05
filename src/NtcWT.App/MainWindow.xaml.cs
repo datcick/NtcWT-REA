@@ -25,7 +25,6 @@ public partial class MainWindow : Window
     readonly PreviewPane preview = new();
     readonly RulerControl topRuler;
     readonly RulerControl leftRuler;
-    readonly DispatcherTimer autoSaveTimer;
 
     CompiledPattern? compiled;
     string? compileError;
@@ -152,13 +151,8 @@ public partial class MainWindow : Window
         SwatchFg.MouseLeftButtonDown += (_, _) => SwapColors();
         SwatchBg.MouseLeftButtonDown += (_, _) => SwapColors();
 
-        // Crash backup of unsaved work (interval from settings, 60 s by default)
-        autoSaveTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
-        {
-            Interval = TimeSpan.FromSeconds(AppSettings.Current.AutoSaveIntervalSeconds),
-        };
-        autoSaveTimer.Tick += OnAutoSaveTick;
-        autoSaveTimer.Start();
+        // Tabs and the session on disk (replaces the old one-pattern autosave; see MainWindow.Tabs.cs)
+        InitTabs();
 
         Loaded += OnLoaded;
         Closing += OnClosing;
@@ -248,54 +242,19 @@ public partial class MainWindow : Window
     {
         var args = Environment.GetCommandLineArgs();
         string ready = "พร้อมใช้งาน — คลิกซ้ายวาด • คลิกขวาดูดสีลบ • ล้อเมาส์ซูม • Space+ลาก หรือลูกศร เลื่อนจอ • F1 ดูปุ่มลัดทั้งหมด";
-        if (args.Length > 1 && File.Exists(args[1]))
-        {
-            OpenPath(args[1]);
-        }
-        // A screenshot run must never stop at a question (and must not adopt someone's backup).
-        else if (ScreenshotPath == null && AutoSaveStore.Default.FindOrphans() is { Count: > 0 } orphans)
-        {
-            // Backups of copies that are still running are not orphans, so a second window never takes the first one's work.
-            var (backup, backupFile) = orphans[0];
-            string orig = backup.OriginalFilePath != null ? Path.GetFileName(backup.OriginalFilePath) : backup.Settings.PatternName;
-            var r = Msg.Show(this,
-                $"พบงานที่บันทึกสำรองอัตโนมัติค้างอยู่จากการใช้งานก่อนหน้า:\n\n" +
-                $"• ลาย: {orig} ({backup.Width} × {backup.Height} เข็ม)\n" +
-                $"• บันทึกเมื่อ: {backup.SavedAt:yyyy-MM-dd HH:mm:ss}\n\n" +
-                $"ต้องการกู้งานที่สำรองไว้คืนหรือไม่?" +
-                (orphans.Count > 1 ? $"\n\n(มีงานสำรองอีก {orphans.Count - 1} รายการ จะถามอีกครั้งเมื่อเปิดโปรแกรมครั้งถัดไป)" : ""),
-                "กู้งานสำรองอัตโนมัติ (Autosave Recovery)",
-                MessageBoxButton.YesNo, MessageBoxImage.Question);
+        // The work that was open last time (closed, crashed or power cut) comes back as tabs, without a question.
+        // A screenshot run neither restores nor saves a session.
+        bool restored = ScreenshotPath == null && RestoreSession();
+        bool hasFileArg = args.Length > 1 && File.Exists(args[1]);
+        if (!restored) LoadInitialSample();
+        if (hasFileArg) OpenPath(args[1]); // a file double-clicked in Explorer: its own tab (or the tab it is already in)
 
-            if (r == MessageBoxResult.Yes)
-            {
-                // Opens as an untitled, unsaved pattern: saving asks where to write it instead of silently
-                // replacing the original file. The backup becomes this window's and stays until the work is saved
-                // or the window closes.
-                AutoSaveStore.Default.Adopt(backupFile);
-                editor.ReplaceDocument(backup.ToDocument(), null);
-                editor.HeaderNameExplicit = backup.OriginalFilePath != null;
-                editor.Dirty = true;
-                ready = backup.OriginalFilePath != null
-                    ? $"กู้งานคืนแล้ว (มาจาก {backup.OriginalFilePath}) — ยังไม่ได้บันทึก กด Ctrl+S เพื่อเลือกที่บันทึก"
-                    : "กู้งานคืนแล้ว — ยังไม่ได้บันทึก กด Ctrl+S เพื่อเลือกที่บันทึก";
-            }
-            else
-            {
-                AutoSaveStore.Default.Discard(backupFile);
-                LoadInitialSample();
-            }
-        }
-        else
-        {
-            LoadInitialSample();
-        }
-
-        canvas.FitView();
+        if (restored && !hasFileArg) ApplyView(ActiveDoc); else canvas.FitView();
         ApplyViewOptions();
         Refresh();
-        Say(ready);
-        if (startedWithSample) ShowHome();
+        BuildTabStrip();
+        Say(restoreNote ?? ready);
+        if (startedWithSample && !hasFileArg) ShowHome();
         if (ScreenshotPath != null) StartScreenshot();
     }
 
@@ -306,6 +265,7 @@ public partial class MainWindow : Window
         editor.LoadSample("jacquard-3c");
         editor.Dirty = false;
         startedWithSample = true;
+        ActiveDoc.Pristine = true;
     }
 
     // ---- home screen ---------------------------------------------------------------------
@@ -329,7 +289,7 @@ public partial class MainWindow : Window
                         MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-                if (ConfirmDiscard()) OpenPath(path);
+                OpenPath(path);
             };
             HomeHost.Child = home;
             // Anything that puts a new document on the board (open, new, sample, drop, recovery) leaves the start page.
@@ -351,20 +311,12 @@ public partial class MainWindow : Window
 
     void OnShowHome(object sender, RoutedEventArgs e) => ShowHome();
 
-    void OnAutoSaveTick(object? sender, EventArgs e)
-    {
-        if (editor.Dirty && editor.Width > 0 && editor.Height > 0)
-        {
-            AutoSaveStore.Default.Save(editor.Doc, editor.FilePath);
-        }
-    }
-
-    /// <summary>Writes the crash backup right away (after an unexpected error); true if unsaved work was backed up.</summary>
+    /// <summary>Writes the session right away (after an unexpected error); true if the open work was kept.</summary>
     public bool EmergencyBackup()
     {
-        if (!editor.Dirty || editor.Width <= 0 || editor.Height <= 0) return false;
+        if (!tabs.Any(t => TabInfo(t).Dirty)) return false;
         // The error may have left the document half-changed; whatever can be written beats losing the work.
-        try { return AutoSaveStore.Default.Save(editor.Doc, editor.FilePath); }
+        try { return SaveSession(); }
         catch (Exception) { return false; }
     }
 
@@ -890,6 +842,7 @@ public partial class MainWindow : Window
         StatusFile.Text = compiled != null ? $".MD {compiled.FileBytes.Length:N0} bytes" : "ยังไม่คอมไพล์";
         RawRowsNote.Visibility = editor.Doc.RawRows ? Visibility.Visible : Visibility.Collapsed;
 
+        UpdateTabLabels();
         SavedIcon.Content = Icons.Make(editor.Dirty ? "unsaved" : "saved", 13);
         SavedText.Text = editor.Dirty ? "ยังไม่บันทึก" : "บันทึกแล้ว";
         SavedState.SetValue(TextElement.ForegroundProperty, editor.Dirty ? Theme.Warning : Theme.Success);
@@ -995,11 +948,8 @@ public partial class MainWindow : Window
         if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
             var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-            if (files.Length > 0 && File.Exists(files[0]))
-            {
-                if (!ConfirmDiscard()) return;
-                OpenPath(files[0]);
-            }
+            // Every dropped file opens in its own tab
+            foreach (var f in files.Where(File.Exists)) OpenPath(f);
         }
     }
 
@@ -1029,7 +979,6 @@ public partial class MainWindow : Window
                     Msg.Show(this, $"ไม่พบไฟล์ {p}", "เปิดไฟล์ไม่สำเร็จ", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-                if (!ConfirmDiscard()) return;
                 OpenPath(p);
             };
             MenuRecentFiles.Items.Add(item);
@@ -1051,7 +1000,7 @@ public partial class MainWindow : Window
 
     void OnOpen(object? sender, RoutedEventArgs? e)
     {
-        if (!ConfirmDiscard()) return;
+        // Opens in a new tab: the work on the board stays open.
         // Start where the work is: the open file's folder, else the last folder opened from, else Documents.
         string? start = editor.FilePath != null ? Path.GetDirectoryName(editor.FilePath) : null;
         if (start == null || !Directory.Exists(start)) start = AppSettings.Current.LastOpenFolder;
@@ -1076,7 +1025,13 @@ public partial class MainWindow : Window
             // to show it (otherwise it was previewed there but then handed to the picture importer and refused).
             if (ext is ".md" or ".wac" || (ext.Length == 0 && PatternThumbnail.LooksLikePattern(bytes)))
             {
+                if (ActivateTabFor(path))
+                {
+                    Say($"{Path.GetFileName(path)} เปิดอยู่แล้วในแท็บนี้");
+                    return;
+                }
                 var doc = PatternFile.Open(bytes);
+                PrepareNewTab();
                 editor.ReplaceDocument(doc, path);
                 AppSettings.Current.AddRecentFile(path);
                 Say(doc.RawRows
@@ -1125,6 +1080,7 @@ public partial class MainWindow : Window
 
                 s.PatternName = MdSettings.ToHeaderName(baseName + ".MD");
                 s.WacFormat = false;
+                PrepareNewTab();
                 editor.ReplaceDocument(new PatternDocument { Design = design, Settings = s }, null);
                 editor.Dirty = true;
                 AppSettings.Current.AddRecentFile(path);
@@ -1246,8 +1202,8 @@ public partial class MainWindow : Window
                 editor.Dirty = false;
                 compiled = result;
                 AppSettings.Current.AddRecentFile(path);
-                AutoSaveStore.Default.Clear();
                 Refresh();
+                SaveSession(); // saved: the session no longer needs to keep this tab's stitches
             }
             Say($"{(asCopy ? "บันทึกสำเนา" : "บันทึก")} {Path.GetFileName(path)} แล้ว ({result.FileBytes.Length:N0} bytes, " +
                 $"เขียนลงไดรฟ์และตรวจไฟล์แล้ว) → {Path.GetDirectoryName(path)}{nameNote}");
@@ -1372,12 +1328,12 @@ public partial class MainWindow : Window
 
     void OnNew(object? sender, RoutedEventArgs? e)
     {
-        if (!ConfirmDiscard()) return;
-        var dlg = new SizeDialog("ลายใหม่", editor.Width, editor.Height) { Owner = this };
+        var dlg = new SizeDialog("ลายใหม่ (แท็บใหม่)", editor.Width, editor.Height) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         var s = editor.Doc.Settings.CloneForNewDesign();
         s.PatternName = "NEW.MD";
         s.WacFormat = false;
+        PrepareNewTab();
         editor.ReplaceDocument(new PatternDocument { Design = Design.Blank(dlg.W, dlg.H), Settings = s }, null);
         canvas.FitView();
         Refresh();
@@ -1386,10 +1342,10 @@ public partial class MainWindow : Window
 
     void OnSamples(object sender, RoutedEventArgs e)
     {
-        if (!ConfirmDiscard()) return;
-        var dlg = new ListDialog("ลายตัวอย่าง", "เลือกลายตัวอย่าง:", Editor.Samples.Select(s => s.Label)) { Owner = this };
+        var dlg = new ListDialog("ลายตัวอย่าง (แท็บใหม่)", "เลือกลายตัวอย่าง:", Editor.Samples.Select(s => s.Label)) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         var (key, label) = Editor.Samples[dlg.SelectedIndex];
+        PrepareNewTab();
         editor.LoadSample(key);
         canvas.FitView();
         Refresh();
@@ -1398,14 +1354,18 @@ public partial class MainWindow : Window
 
     void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (!ConfirmDiscard())
+        if (ScreenshotPath != null) return; // a screenshot run keeps nothing: no session, and its size isn't the user's layout
+        // Closing keeps every open tab, unsaved work included, and the next start opens them again — so nothing to
+        // ask. Only if the disk refuses the session does it fall back to asking about unsaved work.
+        if (!SaveSession() && tabs.Any(t => TabInfo(t).Dirty) &&
+            Msg.Show(this, "เก็บงานที่ยังไม่ได้บันทึกไว้เปิดครั้งหน้าไม่ได้ (เขียนลงดิสก์ไม่ได้)\n\nปิดโปรแกรมต่อไหม? งานที่ยังไม่บันทึกจะหาย",
+                "NtcWT", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
         {
             e.Cancel = true;
             return;
         }
-        autoSaveTimer.Stop();
-        AutoSaveStore.Default.Clear();
-        if (ScreenshotPath == null) SaveLayout(); // a screenshot run's fixed size isn't the user's layout
+        sessionTimer?.Stop();
+        SaveLayout();
     }
 
     void OnExit(object sender, RoutedEventArgs e) => Close();
@@ -1631,6 +1591,10 @@ public partial class MainWindow : Window
                     editor.Selection = null;
                     canvas.InvalidateVisual();
                     Say("ยกเลิกการเลือก");
+                    break;
+                case Key.W: CloseTab(activeTab); break;
+                case Key.Tab when tabs.Count > 1:
+                    SwitchToTab((activeTab + (shift ? tabs.Count - 1 : 1)) % tabs.Count);
                     break;
                 default: return;
             }

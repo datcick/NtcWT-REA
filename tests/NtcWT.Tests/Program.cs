@@ -504,6 +504,87 @@ Test("Editor: opening another document clears undo (no undoing into the previous
     Check(!e.CanUndo && !e.CanRedo && e.Selection == null, "history cleared");
 });
 
+Test("Editor: switching documents keeps each one's stitches, file, unsaved state and undo history", () =>
+{
+    var e = NewEditor(2, 1, 1, 1);
+    e.ActiveCode = 2;
+    e.FillAt(0, 0, true); // doc A: [2,2], dirty, one undo step
+    var b = Editor.NewDocument(new PatternDocument { Design = new Design(1, 1, [7]), Settings = new MdSettings { Mode = 2 } }, @"C:\x\B.MD");
+    var a = e.SwitchTo(b);
+    Check(e.FilePath == @"C:\x\B.MD" && !e.Dirty && !e.CanUndo && e.Doc.Settings.Mode == 2, "B on the board, its own (empty) history");
+    Check(a.IsDirty && a.Path == null && a.Document.Design.Cells.SequenceEqual(new byte[] { 2, 2 }), "A kept as it was");
+    e.SwitchTo(a);
+    Check(e.Dirty && e.CanUndo, "A back with its history");
+    e.Undo();
+    Same([1, 1], e.D.Cells, "undo in A undoes A's fill");
+});
+
+Test("Session: tabs with unsaved work come back after the program is gone; a running copy's session is left alone", () =>
+{
+    string dir = Path.Combine(Path.GetTempPath(), "ntcwt-session-test-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var running = new HashSet<int> { 1, 2 };
+        var a = new SessionStore(dir, 1, running.Contains);
+        var doc = new PatternDocument { Design = new Design(2, 1, [3, 9]), Settings = new MdSettings() };
+        var tabs = new List<SessionTab>
+        {
+            new() { FilePath = @"C:\x\A.MD", Dirty = false, CamX = 4, Zoom = 9 },                       // reopen from file
+            new() { FilePath = @"C:\x\B.MD", Dirty = true, Content = PatternSnapshot.From(doc, @"C:\x\B.MD"), Version = 1 },
+            new() { FilePath = null, Dirty = true, Content = PatternSnapshot.From(doc, null), Version = 1 },
+        };
+        Check(a.Save(tabs, active: 1), "save");
+        Check(new SessionStore(dir, 2, running.Contains).FindOrphans().Count == 0, "copy 1 still running: not offered");
+
+        running.Remove(1); // program closed / crashed / power cut
+        var next = new SessionStore(dir, 3, running.Contains);
+        var found = next.FindOrphans();
+        Check(found.Count == 1 && found[0].Active == 1 && found[0].Tabs.Count == 3, $"restored {found.Count} sessions");
+        var t = found[0].Tabs;
+        Check(t[0].Content == null && t[0].FilePath == @"C:\x\A.MD" && t[0].CamX == 4 && t[0].Zoom == 9, "clean tab reopens its file, view kept");
+        Check(t[1].Dirty && t[1].Content!.Cells.SequenceEqual(new byte[] { 3, 9 }) && t[1].FilePath == @"C:\x\B.MD", "unsaved work kept with its file");
+        Check(t[2].Content != null && t[2].FilePath == null, "untitled work kept");
+        next.Discard(found[0]);
+        Check(next.FindOrphans().Count == 0, "discarded after restore");
+    }
+    finally
+    {
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+    }
+});
+
+Test("Session: unchanged content isn't rewritten, saved/closed tabs leave no content behind, damaged tabs are skipped", () =>
+{
+    string dir = Path.Combine(Path.GetTempPath(), "ntcwt-session-test-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var s = new SessionStore(dir, 1, _ => false);
+        var doc = new PatternDocument { Design = new Design(1, 1, [1]), Settings = new MdSettings() };
+        var tab = new SessionTab { Dirty = true, Content = PatternSnapshot.From(doc, null), Version = 5 };
+        s.Save([tab], 0);
+        string file = Path.Combine(s.OwnFolder, $"tab-{tab.Id}.json");
+        var first = File.GetLastWriteTimeUtc(file);
+        Thread.Sleep(30);
+        s.Save([tab], 0);
+        Check(File.GetLastWriteTimeUtc(file) == first, "same version: content file not rewritten");
+
+        tab.Content = null; tab.Dirty = false; tab.FilePath = @"C:\x\Saved.MD"; // saved to its file
+        s.Save([tab], 0);
+        Check(!File.Exists(file), "content removed once the tab is saved");
+
+        var other = new SessionTab { Dirty = true, Content = PatternSnapshot.From(doc, null), Version = 1 };
+        s.Save([tab, other], 1);
+        File.WriteAllText(Path.Combine(s.OwnFolder, $"tab-{other.Id}.json"), "{ broken");
+        var found = new SessionStore(dir, 2, _ => false).FindOrphans();
+        Check(found.Count == 1 && found[0].Tabs.Count == 1 && found[0].Tabs[0].FilePath == @"C:\x\Saved.MD", "damaged tab skipped, the rest restored");
+        Check(found[0].Active == 0, "active index stays within the restored tabs");
+    }
+    finally
+    {
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+    }
+});
+
 // A damaged or hostile file must give MdFormatException ("can't open this file"), never an unexpected crash.
 Test("Damaged .MD headers are rejected as format errors (oversized size, width past the stored row)", () =>
 {
