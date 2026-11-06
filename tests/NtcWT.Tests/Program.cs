@@ -524,6 +524,45 @@ Test("Editor: a picture is stamped at its own size; the board keeps its size, th
     Check(e.Stamp(pic, null, 10, 10) == 0, "fully outside: nothing written");
 });
 
+Test("Editor: resizing the selection scales its stitches (nearest), clears the old area, one undo step", () =>
+{
+    var e = NewEditor(6, 2, 1, 2, 9, 9, 9, 9,
+                            3, 4, 9, 9, 9, 9);
+    e.EraseCode = Palette.Miss;
+    e.Selection = new SelectionRect(0, 0, 2, 2);
+    Check(e.ResizeSelection(new SelectionRect(2, 0, 4, 2)), "grow 2×2 → 4×2 to the right");
+    Same([9, 9, 1, 1, 2, 2,
+          9, 9, 3, 3, 4, 4], e.D.Cells, "each stitch doubled across, old place cleared");
+    Check(e.Selection == new SelectionRect(2, 0, 4, 2), $"selection {e.Selection}");
+    Check(e.ResizeSelection(new SelectionRect(2, 0, 2, 1)), "shrink 4×2 → 2×1");
+    Same([9, 9, 1, 2, 9, 9,
+          9, 9, 9, 9, 9, 9], e.D.Cells, "nearest stitch kept, no blending");
+    e.Undo();
+    Same([9, 9, 1, 1, 2, 2,
+          9, 9, 3, 3, 4, 4], e.D.Cells, "undo = back to the previous size");
+    e.Selection = new SelectionRect(2, 0, 4, 2); // undo drops the selection; pick it again
+    Check(e.ResizeSelection(new SelectionRect(4, 0, 4, 2)), "grow past the right edge");
+    Check(e.Width == 6 && e.Selection == new SelectionRect(4, 0, 2, 2), "board size unchanged, cut at the edge");
+    e.Selection = null;
+    Check(!e.ResizeSelection(new SelectionRect(0, 0, 2, 2)), "no selection");
+});
+
+Test("Editor: moving the selection (lift + place) is one undo step and leaves the selection on the moved block", () =>
+{
+    var e = NewEditor(5, 1, 1, 2, 9, 9, 9);
+    e.Selection = new SelectionRect(0, 0, 2, 1);
+    var block = e.LiftSelection()!;
+    Same([9, 9, 9, 9, 9], e.D.Cells, "lifted: old place cleared");
+    e.Stamp(block, null, 3, 0, undoStep: false);
+    Same([9, 9, 9, 1, 2], e.D.Cells, "placed further right");
+    Check(e.Selection == new SelectionRect(3, 0, 2, 1), $"selection follows: {e.Selection}");
+    e.Undo();
+    Same([1, 2, 9, 9, 9], e.D.Cells, "one undo puts it back where it was");
+    Check(!e.CanUndo, "no extra undo step");
+    e.Selection = new SelectionRect(0, 0, 2, 1);
+    Check(e.Copy() && e.Clipboard is { Width: 2 }, "copy fills the clipboard");
+});
+
 Test("Editor: switching documents keeps each one's stitches, file, unsaved state and undo history", () =>
 {
     var e = NewEditor(2, 1, 1, 1);

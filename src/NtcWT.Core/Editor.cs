@@ -373,12 +373,16 @@ public sealed class Editor
     /// as they were. One undo step; the placed area becomes the selection and the clipboard, so Ctrl+V puts it
     /// elsewhere too. Returns the number of stitches written.
     /// </summary>
-    public int Stamp(Design picture, bool[]? keep, int atX, int atY)
+    public int Stamp(Design picture, bool[]? keep, int atX, int atY, bool undoStep = true)
     {
         int x0 = Math.Max(0, atX), y0 = Math.Max(0, atY);
         int x1 = Math.Min(Width, atX + picture.Width), y1 = Math.Min(Height, atY + picture.Height);
-        if (x0 >= x1 || y0 >= y1) return 0;
-        PushUndo();
+        if (x0 >= x1 || y0 >= y1)
+        {
+            if (!undoStep) NotifyChanged(); // a move that ends off the board still changed it (the block was lifted)
+            return 0;
+        }
+        if (undoStep) PushUndo();
         int written = 0;
         for (int y = y0; y < y1; y++)
             for (int x = x0; x < x1; x++)
@@ -392,6 +396,61 @@ public sealed class Editor
         Selection = new SelectionRect(x0, y0, x1 - x0, y1 - y0);
         NotifyChanged();
         return written;
+    }
+
+    /// <summary>The block last copied (or placed), for Ctrl+V; null when nothing was copied yet.</summary>
+    public Design? Clipboard => clipboard;
+
+    /// <summary>
+    /// Takes the selected block off the board to move it: one undo step, the area becomes the erase colour, and the
+    /// block is returned for placing with <c>Stamp(..., undoStep: false)</c> — so the whole move undoes at once.
+    /// </summary>
+    public Design? LiftSelection()
+    {
+        if (Selection is not { } s) return null;
+        var c = new byte[s.W * s.H];
+        for (int y = 0; y < s.H; y++)
+            for (int x = 0; x < s.W; x++) c[y * s.W + x] = Get(s.X + x, s.Y + y);
+        PushUndo();
+        for (int y = 0; y < s.H; y++)
+            for (int x = 0; x < s.W; x++) Set(D.Cells, s.X + x, s.Y + y, EraseCode);
+        return new Design(s.W, s.H, c);
+    }
+
+    /// <summary>
+    /// Scales what is in the selection to <paramref name="target"/> (nearest stitch — stitch codes are never blended):
+    /// the old area becomes the erase colour, the scaled block is written into the new rectangle (cut at the pattern's
+    /// edge), and the new rectangle becomes the selection. One undo step. False without a selection or for an empty
+    /// target.
+    /// </summary>
+    public bool ResizeSelection(SelectionRect target)
+    {
+        if (Selection is not { } s || target.W < 1 || target.H < 1) return false;
+        var src = new byte[s.W * s.H];
+        for (int y = 0; y < s.H; y++)
+            for (int x = 0; x < s.W; x++) src[y * s.W + x] = Get(s.X + x, s.Y + y);
+
+        PushUndo();
+        for (int y = 0; y < s.H; y++)
+            for (int x = 0; x < s.W; x++) Set(D.Cells, s.X + x, s.Y + y, EraseCode);
+        for (int y = 0; y < target.H; y++)
+        {
+            int py = target.Y + y;
+            if (py < 0 || py >= Height) continue;
+            int sy = (int)((long)y * s.H / target.H);
+            for (int x = 0; x < target.W; x++)
+            {
+                int px = target.X + x;
+                if (px < 0 || px >= Width) continue;
+                D.Cells[py * Width + px] = src[sy * s.W + (int)((long)x * s.W / target.W)];
+            }
+        }
+        // The selection is what landed on the board.
+        int x0 = Math.Max(0, target.X), y0 = Math.Max(0, target.Y);
+        int x1 = Math.Min(Width, target.X + target.W), y1 = Math.Min(Height, target.Y + target.H);
+        Selection = x0 < x1 && y0 < y1 ? new SelectionRect(x0, y0, x1 - x0, y1 - y0) : null;
+        NotifyChanged();
+        return true;
     }
 
     public bool Paste(int atX, int atY)

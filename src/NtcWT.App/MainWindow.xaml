@@ -50,7 +50,7 @@
                         <MenuItem Header="ทำซ้ำ (Redo)" InputGestureText="Ctrl+Y" Click="OnRedo" />
                         <Separator />
                         <MenuItem Header="คัดลอกบล็อกที่เลือก" InputGestureText="Ctrl+C" Click="OnCopy" />
-                        <MenuItem Header="วางที่ตำแหน่งเมาส์" InputGestureText="Ctrl+V" Click="OnPaste" />
+                        <MenuItem Header="วาง (ติดเมาส์ คลิกเพื่อวาง)" InputGestureText="Ctrl+V" Click="OnPaste" />
                         <MenuItem Header="ลบบล็อกที่เลือก (เป็น MISS)" InputGestureText="Delete" Click="OnDeleteSelection" />
                         <MenuItem Header="เติมส่วนที่เลือก (สีวาดหรือลวดลาย)" Click="OnFillSelection" />
                         <MenuItem Header="บันทึกส่วนที่เลือกเป็นลวดลาย (ไว้เทสี)" Click="OnSaveSelectionAsTile" />
@@ -170,6 +170,8 @@
                     </StackPanel>
 
                     <StackPanel x:Name="SelectOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="ย่อ-ขยาย..." Click="OnResizeSelection" Margin="0,0,4,0"
+                                ToolTip="พิมพ์ขนาดใหม่ของส่วนที่เลือก (หรือลากจุดที่มุม/ขอบกรอบ • Shift ที่มุม = คงสัดส่วน)" />
                         <Button Content="เติมส่วนที่เลือก" Click="OnFillSelection" Margin="0,0,4,0"
                                 ToolTip="เติมส่วนที่เลือกทั้งหมดด้วยสีวาดหรือลวดลาย (ตามที่เลือกทางซ้าย)" />
                         <Button Content="บันทึกเป็นลวดลาย" Click="OnSaveSelectionAsTile"
@@ -184,8 +186,8 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Saved fill patterns -->
-                <DockPanel VerticalAlignment="Center">
+                <!-- Saved fill patterns: shown with the fill tool, or when another tool fills with a pattern -->
+                <DockPanel x:Name="TileBar" VerticalAlignment="Center">
                     <TextBlock DockPanel.Dock="Left" Text="ลวดลาย" Style="{StaticResource Caption}" Margin="0,0,6,0" />
                     <Button x:Name="AddTileButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Content="{local:Icon add}"
                             Click="OnSaveSelectionAsTile" Margin="0,0,4,0"

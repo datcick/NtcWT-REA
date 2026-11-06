@@ -140,31 +140,146 @@ public sealed class PatternCanvas : FrameworkElement
         editor.DesignReplaced += OnDesignReplaced;
     }
 
+    // ---- resizing the selection by its handles (select tool) --------------------------------------
+
+    const double HandleSize = 8;
+    int resizeHandle = -1;              // 0 TL, 1 T, 2 TR, 3 R, 4 BR, 5 B, 6 BL, 7 L; -1 = not resizing
+    SelectionRect resizeFrom, resizeTo;
+
+    public bool IsResizingSelection => resizeHandle >= 0;
+
+    Point[] HandlePoints(SelectionRect s)
+    {
+        var r = CellRect(s.X, s.Y, s.W, s.H);
+        double cx = (r.Left + r.Right) / 2, cy = (r.Top + r.Bottom) / 2;
+        return [new(r.Left, r.Top), new(cx, r.Top), new(r.Right, r.Top), new(r.Right, cy),
+                new(r.Right, r.Bottom), new(cx, r.Bottom), new(r.Left, r.Bottom), new(r.Left, cy)];
+    }
+
+    /// <summary>The selection handle under a screen point, or -1.</summary>
+    int HitHandle(Point p)
+    {
+        if (Editor.Tool != Tool.Select || Editor.Selection is not { } s || Anchor != null || floating != null) return -1;
+        var pts = HandlePoints(s);
+        for (int i = 0; i < pts.Length; i++)
+            if (Math.Abs(p.X - pts[i].X) <= HandleSize && Math.Abs(p.Y - pts[i].Y) <= HandleSize) return i;
+        return -1;
+    }
+
+    static Cursor HandleCursor(int h) => h switch
+    {
+        0 or 4 => Cursors.SizeNWSE,
+        2 or 6 => Cursors.SizeNESW,
+        1 or 5 => Cursors.SizeNS,
+        _ => Cursors.SizeWE,
+    };
+
+    /// <summary>New rectangle while dragging a handle to stitch (wx, wy); Shift on a corner keeps the proportions.</summary>
+    SelectionRect ResizedRect(int wx, int wy)
+    {
+        var f = resizeFrom;
+        int left = f.X, top = f.Y, right = f.X + f.W, bottom = f.Y + f.H; // right/bottom exclusive
+        int h = resizeHandle;
+        if (h is 0 or 6 or 7) left = Math.Min(wx, right - 1);
+        if (h is 2 or 3 or 4) right = Math.Max(wx + 1, left + 1);
+        if (h is 0 or 1 or 2) top = Math.Min(wy, bottom - 1);
+        if (h is 4 or 5 or 6) bottom = Math.Max(wy + 1, top + 1);
+        if (h is 0 or 2 or 4 or 6 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            double k = Math.Max((double)(right - left) / f.W, (double)(bottom - top) / f.H);
+            int w = Math.Max(1, (int)Math.Round(f.W * k)), hh = Math.Max(1, (int)Math.Round(f.H * k));
+            if (h is 0 or 6) left = right - w; else right = left + w;
+            if (h is 0 or 2) top = bottom - hh; else bottom = top + hh;
+        }
+        return new SelectionRect(left, top, right - left, bottom - top);
+    }
+
+    bool CancelResize()
+    {
+        if (resizeHandle < 0) return false;
+        resizeHandle = -1;
+        ReleaseMouseCapture();
+        InvalidateVisual();
+        return true;
+    }
+
     // ---- a picture floating under the mouse (Import), placed with a click ------------------------
 
     Design? floating;
     bool[]? floatingKeep;
-    int floatX, floatY;
+    int floatX, floatY;                 // top-left stitch of the floating block
+    int grabX, grabY;                   // where in the block the pointer holds it
+    bool floatingDrag;                  // moving the selection: placed when the button is released
     Action<int, int, int>? floatingPlaced;
+    Action? floatingCancelled;
 
     public bool IsPlacingPicture => floating != null;
 
     /// <summary>
-    /// The picture follows the mouse (its top-left stitch at the pointer) drawn over the pattern; a left click puts it
-    /// there with <see cref="Editor.Stamp"/>, Esc or a right click drops it. Panning and zooming still work meanwhile.
-    /// <paramref name="placed"/> gets the corner and the number of stitches written.
+    /// The block (imported picture, pasted copy, or the selection being moved) follows the mouse, held at stitch
+    /// (<paramref name="grabX"/>, <paramref name="grabY"/>) of it, drawn over the pattern; a left click — or, while
+    /// moving the selection (<paramref name="drag"/>), releasing the button — puts it there with
+    /// <see cref="Editor.Stamp"/>. Esc or a right click drops it (<paramref name="cancelled"/> then runs). Panning and
+    /// zooming still work meanwhile. <paramref name="placed"/> gets the top-left corner and the stitches written.
     /// </summary>
-    public void BeginPlacePicture(Design picture, bool[]? keep, Action<int, int, int> placed)
+    public void BeginPlacePicture(Design picture, bool[]? keep, Action<int, int, int> placed,
+        int grabX = 0, int grabY = 0, bool drag = false, Action? cancelled = null)
     {
         CancelPlacement();
         floating = picture;
         floatingKeep = keep;
         floatingPlaced = placed;
-        var p = IsMouseOver ? ToWorld(Mouse.GetPosition(this)) : (CamX, CamY);
-        (floatX, floatY) = p;
+        floatingCancelled = cancelled;
+        floatingDrag = drag;
+        this.grabX = grabX;
+        this.grabY = grabY;
+        var (mx, my) = IsMouseOver || IsMouseCaptured ? ToWorld(Mouse.GetPosition(this)) : (CamX + grabX, CamY + grabY);
+        (floatX, floatY) = (mx - grabX, my - grabY);
         edgeTimer.Start();
         Focus();
         Render();
+    }
+
+    void FollowPointer(int wx, int wy) => (floatX, floatY) = (wx - grabX, wy - grabY);
+
+    /// <summary>Button pressed inside the selection, not moved yet: (selection, stitch pressed).</summary>
+    (SelectionRect Sel, int X, int Y)? pendingMove;
+
+    /// <summary>The mouse moved off the pressed stitch: lift the selection and let it follow (released = put down).</summary>
+    void StartMove(int wx, int wy)
+    {
+        if (pendingMove is not { } pm) return;
+        pendingMove = null;
+        var sel = pm.Sel;
+        var block = Editor.LiftSelection()!;
+        BeginPlacePicture(block, null, (x, y, n) =>
+                Message?.Invoke($"ย้ายส่วนที่เลือกไป X {x}, Y {y} แล้ว • Ctrl+Z = ย้อนกลับ"),
+            grabX: pm.X - sel.X, grabY: pm.Y - sel.Y, drag: true,
+            cancelled: () => { Editor.Undo(); Editor.Selection = sel; });
+        CaptureMouse();
+        FollowPointer(wx, wy);
+        Render();
+        Message?.Invoke("ลากเพื่อย้ายส่วนที่เลือก — ปล่อยเมาส์ตรงที่จะวาง • Esc = ยกเลิก (กลับที่เดิม)");
+    }
+
+    /// <summary>Puts the floating block down where it is now.</summary>
+    void PlaceFloating()
+    {
+        if (floating is not { } picture) return;
+        var keep = floatingKeep;
+        var placed = floatingPlaced;
+        bool move = floatingDrag;
+        int x = floatX, y = floatY;
+        floating = null;
+        floatingKeep = null;
+        floatingPlaced = null;
+        floatingCancelled = null;
+        floatingDrag = false;
+        StopEdgeScroll();
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        // A moved selection was lifted with its own undo step; placing it belongs to the same step.
+        int written = Editor.Stamp(picture, keep, x, y, undoStep: !move);
+        placed?.Invoke(x, y, written);
     }
 
     /// <summary>Code shown at a board stitch: the floating picture's where it covers (and isn't transparent).</summary>
@@ -180,10 +295,15 @@ public sealed class PatternCanvas : FrameworkElement
     bool CancelPicture()
     {
         if (floating == null) return false;
+        var cancelled = floatingCancelled;
         floating = null;
         floatingKeep = null;
         floatingPlaced = null;
+        floatingCancelled = null;
+        floatingDrag = false;
         StopEdgeScroll();
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        cancelled?.Invoke(); // e.g. a moved selection goes back where it was
         Render();
         return true;
     }
@@ -191,6 +311,8 @@ public sealed class PatternCanvas : FrameworkElement
     /// <summary>A preview or stroke built on the old cells array must not outlive it (it may have another size).</summary>
     void OnDesignReplaced()
     {
+        resizeHandle = -1;
+        pendingMove = null;
         if (floating != null) Message?.Invoke("ยกเลิกการวางรูป เพราะลายถูกเปลี่ยน");
         floating = null;
         floatingKeep = null;
@@ -280,7 +402,7 @@ public sealed class PatternCanvas : FrameworkElement
             LastWorld = (wx, wy);
             CursorMoved?.Invoke(Editor.Mod(wx, Editor.Width), Editor.Mod(wy, Editor.Height));
             ViewChanged?.Invoke();
-            if (floating != null) (floatX, floatY) = (wx, wy); // the picture stays under the pointer while the view moves
+            if (floating != null) FollowPointer(wx, wy); // the block stays under the pointer while the view moves
             if (Anchor != null) { UpdatePlacement(wx, wy); return; }
             if (drawing) { StrokeTo(wx, wy); return; }
         }
@@ -409,6 +531,7 @@ public sealed class PatternCanvas : FrameworkElement
     static readonly Pen HoverPen = Frozen(new Pen(Brushes.White, 1));
     static readonly Pen HoverShadow = Frozen(new Pen(Brushes.Black, 3));
     static readonly Pen AnchorPen = Frozen(new Pen(Brushes.Yellow, 2));
+    static readonly Pen ResizePen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)), 2) { DashStyle = new DashStyle([3, 2], 0) });
 
     static Pen Frozen(Pen p) { p.Freeze(); return p; }
 
@@ -423,7 +546,27 @@ public sealed class PatternCanvas : FrameworkElement
         if (bitmap == null) return;
         dc.DrawImage(bitmap, new Rect(0, 0, ActualWidth, ActualHeight));
 
-        if (Editor.Selection is { } s && floating == null) dc.DrawRectangle(null, SelectionPen, CellRect(s.X, s.Y, s.W, s.H));
+        if (Editor.Selection is { } s && floating == null)
+        {
+            dc.DrawRectangle(null, SelectionPen, CellRect(s.X, s.Y, s.W, s.H));
+            if (resizeHandle >= 0)
+            {
+                // The size it will become, while a handle is dragged
+                var rr = CellRect(resizeTo.X, resizeTo.Y, resizeTo.W, resizeTo.H);
+                dc.DrawRectangle(null, HoverShadow, rr);
+                dc.DrawRectangle(null, ResizePen, rr);
+            }
+            else if (Editor.Tool == Tool.Select && Anchor == null)
+            {
+                // Handles to grab for resizing
+                foreach (var hp in HandlePoints(s))
+                {
+                    var hr = new Rect(hp.X - 4, hp.Y - 4, 8, 8);
+                    dc.DrawRectangle(Brushes.White, HoverShadow, hr);
+                    dc.DrawRectangle(Brushes.White, HoverPen, hr);
+                }
+            }
+        }
         if (floating is { } f)
         {
             var fr = CellRect(floatX, floatY, f.Width, f.Height);
@@ -551,6 +694,11 @@ public sealed class PatternCanvas : FrameworkElement
             Message?.Invoke("ยกเลิกการวางรูปแล้ว");
             return true;
         }
+        if (CancelResize())
+        {
+            Message?.Invoke("ยกเลิกการย่อ-ขยายแล้ว");
+            return true;
+        }
         if (Anchor == null) return false;
         if (Editor.Tool == Tool.Select) Editor.Selection = null;
         Anchor = null;
@@ -571,31 +719,41 @@ public sealed class PatternCanvas : FrameworkElement
     public void SetSpace(bool down)
     {
         spaceDown = down;
-        Cursor = down ? Cursors.Hand : Editor.Tool == Tool.Pan ? Cursors.Hand : Cursors.Cross;
+        if (panning) return; // the closed hand stays until the drag ends
+        Cursor = IdleCursor;
     }
+
+    /// <summary>Open hand when a drag would pan (Space held or the pan tool), else the cross.</summary>
+    Cursor IdleCursor => spaceDown || Editor.Tool == Tool.Pan ? HandCursors.Open : Cursors.Cross;
 
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         Focus();
         var (wx, wy) = ToWorld(e.GetPosition(this));
 
-        // A floating picture is put down with a left click, whatever the tool (Space/middle button still pan).
-        if (floating is { } picture && e.ChangedButton == MouseButton.Left && !spaceDown)
+        // A floating block is put down with a left click, whatever the tool (Space/middle button still pan).
+        if (floating != null && !floatingDrag && e.ChangedButton == MouseButton.Left && !spaceDown)
         {
-            var keep = floatingKeep;
-            var placed = floatingPlaced;
-            floating = null;
-            floatingKeep = null;
-            floatingPlaced = null;
-            StopEdgeScroll();
-            int written = Editor.Stamp(picture, keep, wx, wy);
-            placed?.Invoke(wx, wy, written);
+            FollowPointer(wx, wy);
+            PlaceFloating();
+            return;
+        }
+
+        // Pressing inside the selection with the select tool gets ready to move it; it is lifted once the mouse moves
+        // (so a plain click changes nothing) and put down when the button is released.
+        if (e.ChangedButton == MouseButton.Left && !spaceDown && Editor.Tool == Tool.Select && Anchor == null && floating == null &&
+            Editor.Selection is { } sel && HitHandle(e.GetPosition(this)) < 0 &&
+            wx >= sel.X && wx < sel.X + sel.W && wy >= sel.Y && wy < sel.Y + sel.H)
+        {
+            pendingMove = (sel, wx, wy);
+            CaptureMouse();
             return;
         }
 
         if (e.ChangedButton == MouseButton.Middle || spaceDown || Editor.Tool == Tool.Pan)
         {
             panning = true;
+            Cursor = HandCursors.Closed; // grabbing the board
             panStart = e.GetPosition(this);
             panCamX = CamX;
             panCamY = CamY;
@@ -606,6 +764,16 @@ public sealed class PatternCanvas : FrameworkElement
 
         bool right = e.ChangedButton == MouseButton.Right;
         if (right && CancelPlacement()) return;
+
+        // Grabbing a handle of the selection resizes it (select tool), instead of starting a new selection.
+        if (e.ChangedButton == MouseButton.Left && HitHandle(e.GetPosition(this)) is int handle and >= 0)
+        {
+            resizeHandle = handle;
+            resizeFrom = resizeTo = Editor.Selection!.Value;
+            CaptureMouse();
+            Message?.Invoke($"ลากเพื่อย่อ-ขยายส่วนที่เลือก {resizeFrom.W}×{resizeFrom.H} • Shift ที่มุม = คงสัดส่วน • Esc/คลิกขวา = ยกเลิก");
+            return;
+        }
 
         if (right || Editor.Tool == Tool.Picker)
         {
@@ -676,15 +844,35 @@ public sealed class PatternCanvas : FrameworkElement
             var p = e.GetPosition(this);
             CamX = panCamX - (int)((p.X - panStart.X) * Dpi / Zoom);
             CamY = panCamY - (int)((p.Y - panStart.Y) * Dpi / Zoom);
-            if (floating != null) (floatX, floatY) = ToWorld(p);
+            if (floating != null) { var (fx, fy) = ToWorld(p); FollowPointer(fx, fy); }
             Render();
             return;
+        }
+        if (pendingMove is { } pm)
+        {
+            if ((wx, wy) != (pm.X, pm.Y)) StartMove(wx, wy);
+            return;
+        }
+        if (resizeHandle >= 0)
+        {
+            if (!moved) return;
+            resizeTo = ResizedRect(wx, wy);
+            Message?.Invoke($"ส่วนที่เลือก {resizeFrom.W}×{resizeFrom.H} → {resizeTo.W}×{resizeTo.H} เข็ม — ปล่อยเมาส์เพื่อย่อ-ขยาย • Shift ที่มุม = คงสัดส่วน • Esc = ยกเลิก");
+            InvalidateVisual();
+            return;
+        }
+        // Resize arrows over the selection's handles
+        if (!drawing && !panning && Anchor == null && floating == null && Editor.Tool == Tool.Select && !spaceDown)
+        {
+            int over = HitHandle(e.GetPosition(this));
+            bool inside = Editor.Selection is { } hs && wx >= hs.X && wx < hs.X + hs.W && wy >= hs.Y && wy < hs.Y + hs.H;
+            Cursor = over >= 0 ? HandleCursor(over) : inside ? Cursors.SizeAll : Cursors.Cross;
         }
         if (!moved) return;
 
         if (floating != null)
         {
-            (floatX, floatY) = (wx, wy);
+            FollowPointer(wx, wy);
             Render();
         }
         else if (Anchor != null)
@@ -701,11 +889,38 @@ public sealed class PatternCanvas : FrameworkElement
         if (panning)
         {
             panning = false;
+            Cursor = IdleCursor; // open hand again (or the cross after a middle-button drag)
             ReleaseMouseCapture();
             InvalidateVisual();
             return;
         }
         if (e.ChangedButton != MouseButton.Left) return;
+
+        if (pendingMove != null)
+        {
+            // Just a click inside the selection: nothing moved.
+            pendingMove = null;
+            ReleaseMouseCapture();
+            return;
+        }
+
+        if (floating != null && floatingDrag)
+        {
+            var (ux, uy) = ToWorld(e.GetPosition(this));
+            FollowPointer(ux, uy);
+            PlaceFloating();
+            return;
+        }
+
+        if (resizeHandle >= 0)
+        {
+            var to = resizeTo;
+            var from = resizeFrom;
+            CancelResize();
+            if (to != from && Editor.ResizeSelection(to))
+                Message?.Invoke($"ย่อ-ขยายส่วนที่เลือก {from.W}×{from.H} → {to.W}×{to.H} เข็ม แล้ว • Ctrl+Z = ย้อนกลับ");
+            return;
+        }
 
         if (Anchor != null)
         {

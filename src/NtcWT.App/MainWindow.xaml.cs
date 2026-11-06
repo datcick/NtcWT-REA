@@ -79,7 +79,7 @@ public partial class MainWindow : Window
         Tool.Replace => "เทสีทั้งผืน: คลิกสีใดก็ได้ ทุกจุดที่เป็นสีนั้นทั้งผืนจะเปลี่ยนเป็นสีวาดหรือลวดลาย",
         Tool.Picker => "ดูดสี: คลิกเพื่อใช้สีนั้นเป็นสีวาด แล้วกลับไปใช้เครื่องมือเดิมทันที (คลิกขวาบนกระดานด้วยเครื่องมือใดก็ได้ = ดูดเป็นสีลบ)",
         Tool.Pan => "เลื่อนจอ: ลากเพื่อเลื่อน (ใช้ Space ค้างหรือปุ่มกลางเมาส์ได้ในทุกเครื่องมือ)",
-        Tool.Select => "เลือกบล็อก: " + PlaceHint + " • Ctrl+A เลือกทั้งผืน",
+        Tool.Select => "เลือกบล็อก: " + PlaceHint + " • ลากจุดที่มุม/ขอบกรอบ = ย่อ-ขยาย • Ctrl+A เลือกทั้งผืน",
         _ => $"{ToolNames.Name(t)}: " + PlaceHint,
     };
 
@@ -477,6 +477,7 @@ public partial class MainWindow : Window
             ShapeFilled.IsChecked = !ShapeOutline.IsChecked;
         }
         ChkContiguous.IsChecked = tool != Tool.Replace;
+        UpdateTileBarVisibility();
         OptionsToolIcon.Content = Icons.Make(entry.Icon, 18);
         OptionsToolName.Text = entry.FullName;
         OptionsToolName.ToolTip = ToolDescription(tool);
@@ -514,9 +515,21 @@ public partial class MainWindow : Window
         ApplyFillSource();
     }
 
+    /// <summary>
+    /// The pattern strip belongs to the fill tool (user request: other tools stay uncluttered). Filled shapes and the
+    /// select tool show it only while "เติมด้วย: ลวดลาย" is chosen, so a pattern can still be picked for them.
+    /// </summary>
+    void UpdateTileBarVisibility()
+    {
+        bool fillTool = editor.Tool is Tool.Fill or Tool.Replace;
+        bool usesPattern = fillWithTile && editor.Tool is Tool.RectFill or Tool.EllipseFill or Tool.Diamond or Tool.Select;
+        TileBar.Visibility = fillTool || usesPattern ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     /// <summary>Hands the chosen source to the editor and shows it on the options bar and the strip.</summary>
     void ApplyFillSource()
     {
+        UpdateTileBarVisibility();
         if (selectedTile >= tileLibrary.Tiles.Count) selectedTile = tileLibrary.Tiles.Count - 1;
         if (selectedTile < 0) fillWithTile = false;
         editor.FillTile = fillWithTile ? tileLibrary.Tiles[selectedTile] : null;
@@ -781,7 +794,7 @@ public partial class MainWindow : Window
             b.IsChecked = true;
             selectingTool = false;
         }
-        canvas.Cursor = tool == Tool.Pan ? Cursors.Hand : Cursors.Cross;
+        canvas.Cursor = tool == Tool.Pan ? HandCursors.Open : Cursors.Cross;
         canvas.InvalidateVisual();
         ShowToolOptions(tool);
         Say((selectionDropped ? "ยกเลิกส่วนที่เลือกแล้ว • " : "") + ToolHint(tool));
@@ -1456,12 +1469,42 @@ public partial class MainWindow : Window
     }
 
     void OnCopy(object? sender, RoutedEventArgs? e) =>
-        Say(editor.Copy() ? "คัดลอกบล็อกแล้ว — ชี้เมาส์ไปตำแหน่งที่ต้องการแล้วกด Ctrl+V" : "ยังไม่ได้เลือกบล็อก (ใช้เครื่องมือเลือกบล็อก M)");
+        Say(editor.Copy() ? "คัดลอกบล็อกแล้ว — กด Ctrl+V แล้วบล็อกจะติดกับเมาส์ คลิกตรงที่จะวาง" : "ยังไม่ได้เลือกบล็อก (ใช้เครื่องมือเลือกบล็อก M)");
 
+    /// <summary>
+    /// The copied block follows the mouse (held at its middle) until a click puts it down; it is then the selection,
+    /// so it can be dragged somewhere else, resized, copied again or deleted. Esc / right click = don't paste.
+    /// </summary>
     void OnPaste(object? sender, RoutedEventArgs? e)
     {
-        var (x, y) = canvas.LastWorld;
-        Say(editor.Paste(x, y) ? $"วางที่ ({Editor.Mod(x, editor.Width)}, {Editor.Mod(y, editor.Height)})" : "ยังไม่มีบล็อกที่คัดลอก");
+        if (editor.Clipboard is not { } block)
+        {
+            Say("ยังไม่มีบล็อกที่คัดลอก — เลือกพื้นที่ (M) แล้วกด Ctrl+C ก่อน");
+            return;
+        }
+        HideHome();
+        // The select tool, so the pasted block can be dragged further or resized right after it is placed.
+        if (editor.Tool != Tool.Select) SelectTool(Tool.Select);
+        canvas.BeginPlacePicture(block, null, (x, y, n) =>
+                Say($"วาง {block.Width}×{block.Height} ที่ X {x}, Y {y} แล้ว — ยังเป็นส่วนที่เลือก: ลากข้างในกรอบเพื่อย้าย, ลากจุดจับเพื่อย่อ-ขยาย • Ctrl+Z = ยกเลิก"),
+            grabX: block.Width / 2, grabY: block.Height / 2);
+        Say($"บล็อก {block.Width}×{block.Height} ติดอยู่กับเมาส์ — คลิกตรงที่จะวาง • ล้อเมาส์ซูม / Space+ลาก เลื่อนจอ • Esc หรือคลิกขวา = ยกเลิก");
+    }
+
+    /// <summary>Typed new size for the selection (same as dragging its handles); the top-left corner stays.</summary>
+    void OnResizeSelection(object? sender, RoutedEventArgs? e)
+    {
+        if (editor.Selection is not { } s)
+        {
+            SelectTool(Tool.Select);
+            Say("เลือกพื้นที่ก่อน แล้วลากจุดที่มุม/ขอบกรอบ หรือกด ย่อ-ขยาย... เพื่อพิมพ์ขนาด");
+            return;
+        }
+        var dlg = new SizeDialog("ย่อ-ขยายส่วนที่เลือก", s.W, s.H) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        if (editor.ResizeSelection(new SelectionRect(s.X, s.Y, dlg.W, dlg.H)))
+            Say($"ย่อ-ขยายส่วนที่เลือก {s.W}×{s.H} → {dlg.W}×{dlg.H} เข็ม แล้ว • Ctrl+Z = ย้อนกลับ");
+        canvas.Focus();
     }
 
     void OnFillSelection(object? sender, RoutedEventArgs? e)
