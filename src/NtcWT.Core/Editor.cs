@@ -63,6 +63,7 @@ public sealed class Editor
     {
         // Undo history belongs to the previous document: undoing into it would put the old pattern under the
         // new file name, and the next save would overwrite the new file with it.
+        lift = null;
         undo.Clear();
         redo.Clear();
         Doc = doc;
@@ -106,6 +107,7 @@ public sealed class Editor
             Doc = Doc, FilePath = FilePath, Dirty = Dirty, HeaderNameExplicit = HeaderNameExplicit,
             Selection = Selection, Undo = undo, Redo = redo,
         };
+        lift = null;
         Doc = next.Doc;
         FilePath = next.FilePath;
         Dirty = next.Dirty;
@@ -139,6 +141,7 @@ public sealed class Editor
 
     public void PushUndo()
     {
+        lift = null; // any other change ends a move that could still be put back
         int max = Width * Height > 1_000_000 ? 5 : 40;
         undo.Add(Take());
         while (undo.Count > max) undo.RemoveAt(0);
@@ -150,6 +153,7 @@ public sealed class Editor
 
     public void Undo()
     {
+        lift = null;
         if (undo.Count == 0) return;
         redo.Add(Take());
         Restore(undo[^1]);
@@ -159,6 +163,7 @@ public sealed class Editor
 
     public void Redo()
     {
+        lift = null;
         if (redo.Count == 0) return;
         undo.Add(Take());
         Restore(redo[^1]);
@@ -373,8 +378,11 @@ public sealed class Editor
     /// as they were. One undo step; the placed area becomes the selection and the clipboard, so Ctrl+V puts it
     /// elsewhere too. Returns the number of stitches written.
     /// </summary>
-    public int Stamp(Design picture, bool[]? keep, int atX, int atY, bool undoStep = true)
+    /// <param name="undoStep">False to finish a move started with <see cref="LiftSelection"/> (same undo step).</param>
+    /// <param name="setClipboard">False when moving a block: what was copied before stays on the clipboard.</param>
+    public int Stamp(Design picture, bool[]? keep, int atX, int atY, bool undoStep = true, bool setClipboard = true)
     {
+        if (!undoStep) lift = null; // the move is done: Ctrl+Z undoes it from now on
         int x0 = Math.Max(0, atX), y0 = Math.Max(0, atY);
         int x1 = Math.Min(Width, atX + picture.Width), y1 = Math.Min(Height, atY + picture.Height);
         if (x0 >= x1 || y0 >= y1)
@@ -392,7 +400,7 @@ public sealed class Editor
                 D.Cells[y * Width + x] = picture.Cells[i];
                 written++;
             }
-        clipboard = picture;
+        if (setClipboard) clipboard = picture;
         Selection = new SelectionRect(x0, y0, x1 - x0, y1 - y0);
         NotifyChanged();
         return written;
@@ -403,7 +411,9 @@ public sealed class Editor
 
     /// <summary>
     /// Takes the selected block off the board to move it: one undo step, the area becomes the erase colour, and the
-    /// block is returned for placing with <c>Stamp(..., undoStep: false)</c> — so the whole move undoes at once.
+    /// block is returned for placing with <c>Stamp(..., undoStep: false, setClipboard: false)</c> — so the whole move
+    /// undoes at once. While it is lifted there is no selection (Delete, fill… have nothing to act on), and
+    /// <see cref="CancelLift"/> puts it back as if nothing happened.
     /// </summary>
     public Design? LiftSelection()
     {
@@ -411,10 +421,39 @@ public sealed class Editor
         var c = new byte[s.W * s.H];
         for (int y = 0; y < s.H; y++)
             for (int x = 0; x < s.W; x++) c[y * s.W + x] = Get(s.X + x, s.Y + y);
+        var savedRedo = redo.ToList();
+        bool wasDirty = Dirty;
         PushUndo();
         for (int y = 0; y < s.H; y++)
             for (int x = 0; x < s.W; x++) Set(D.Cells, s.X + x, s.Y + y, EraseCode);
+        Selection = null;
+        lift = new LiftState(s, wasDirty, savedRedo, undo, undo.Count);
         return new Design(s.W, s.H, c);
+    }
+
+    /// <summary>What <see cref="CancelLift"/> needs to undo a lift without a trace.</summary>
+    sealed record LiftState(SelectionRect Selection, bool Dirty, List<Snapshot> Redo, List<Snapshot> UndoList, int UndoCount);
+
+    /// <summary>The block lifted by <see cref="LiftSelection"/>, still not put down; null otherwise.</summary>
+    LiftState? lift;
+
+    /// <summary>
+    /// A move dropped before it was put down (Esc): the board, selection, unsaved state and redo history go back to
+    /// how they were before <see cref="LiftSelection"/>, and no undo or redo step is left behind. False when nothing
+    /// is lifted (or something else changed the board since).
+    /// </summary>
+    public bool CancelLift()
+    {
+        var l = lift;
+        lift = null;
+        if (l == null || !ReferenceEquals(undo, l.UndoList) || undo.Count != l.UndoCount || undo.Count == 0) return false;
+        Restore(undo[^1]);
+        undo.RemoveAt(undo.Count - 1);
+        redo = l.Redo;
+        Selection = l.Selection;
+        Dirty = l.Dirty;
+        Changed?.Invoke();
+        return true;
     }
 
     /// <summary>

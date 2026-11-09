@@ -156,13 +156,30 @@ public sealed class PatternCanvas : FrameworkElement
                 new(r.Right, r.Bottom), new(cx, r.Bottom), new(r.Left, r.Bottom), new(r.Left, cy)];
     }
 
+    /// <summary>
+    /// A selection this small on screen would be covered by its handles: only the corners are shown, and they are
+    /// grabbed from outside the frame, so pressing inside always moves it.
+    /// </summary>
+    bool SmallOnScreen(SelectionRect s)
+    {
+        var r = CellRect(s.X, s.Y, s.W, s.H);
+        return r.Width < 4 * HandleSize || r.Height < 4 * HandleSize;
+    }
+
+    static bool IsCornerHandle(int h) => h is 0 or 2 or 4 or 6;
+
     /// <summary>The selection handle under a screen point, or -1.</summary>
     int HitHandle(Point p)
     {
         if (Editor.Tool != Tool.Select || Editor.Selection is not { } s || Anchor != null || floating != null) return -1;
+        bool small = SmallOnScreen(s);
+        if (small && CellRect(s.X, s.Y, s.W, s.H).Contains(p)) return -1;
         var pts = HandlePoints(s);
         for (int i = 0; i < pts.Length; i++)
+        {
+            if (small && !IsCornerHandle(i)) continue;
             if (Math.Abs(p.X - pts[i].X) <= HandleSize && Math.Abs(p.Y - pts[i].Y) <= HandleSize) return i;
+        }
         return -1;
     }
 
@@ -198,6 +215,7 @@ public sealed class PatternCanvas : FrameworkElement
     {
         if (resizeHandle < 0) return false;
         resizeHandle = -1;
+        StopEdgeScroll();
         ReleaseMouseCapture();
         InvalidateVisual();
         return true;
@@ -255,7 +273,7 @@ public sealed class PatternCanvas : FrameworkElement
         BeginPlacePicture(block, null, (x, y, n) =>
                 Message?.Invoke($"ย้ายส่วนที่เลือกไป X {x}, Y {y} แล้ว • Ctrl+Z = ย้อนกลับ"),
             grabX: pm.X - sel.X, grabY: pm.Y - sel.Y, drag: true,
-            cancelled: () => { Editor.Undo(); Editor.Selection = sel; });
+            cancelled: () => Editor.CancelLift()); // back where it was, no undo/redo step left behind
         CaptureMouse();
         FollowPointer(wx, wy);
         Render();
@@ -277,8 +295,9 @@ public sealed class PatternCanvas : FrameworkElement
         floatingDrag = false;
         StopEdgeScroll();
         if (IsMouseCaptured) ReleaseMouseCapture();
-        // A moved selection was lifted with its own undo step; placing it belongs to the same step.
-        int written = Editor.Stamp(picture, keep, x, y, undoStep: !move);
+        // A moved selection was lifted with its own undo step; placing it belongs to the same step, and moving
+        // a block must not replace what was copied before.
+        int written = Editor.Stamp(picture, keep, x, y, undoStep: !move, setClipboard: !move);
         placed?.Invoke(x, y, written);
     }
 
@@ -311,21 +330,54 @@ public sealed class PatternCanvas : FrameworkElement
     /// <summary>A preview or stroke built on the old cells array must not outlive it (it may have another size).</summary>
     void OnDesignReplaced()
     {
+        // Drags that hold the mouse must let go of it too, or clicks elsewhere keep landing on the board.
+        bool heldMouse = resizeHandle >= 0 || pendingMove != null || (floating != null && floatingDrag) || drawing;
         resizeHandle = -1;
         pendingMove = null;
         if (floating != null) Message?.Invoke("ยกเลิกการวางรูป เพราะลายถูกเปลี่ยน");
         floating = null;
         floatingKeep = null;
         floatingPlaced = null;
+        floatingCancelled = null;
+        floatingDrag = false;
         if (Anchor != null) Message?.Invoke($"ยกเลิก{ToolNames.Name(Editor.Tool)}ที่ยังวาดไม่เสร็จ เพราะลายถูกเปลี่ยน");
         Anchor = null;
         PreviewCells = null;
+        drawing = false;
+        if (heldMouse && IsMouseCaptured && !panning) ReleaseMouseCapture();
+        edgeTimer.Stop();
+    }
+
+    /// <summary>
+    /// The mouse was taken away mid-drag (Alt+Tab, a window popping up…): the button-up will never come, so end
+    /// the drag here instead of leaving it half done.
+    /// </summary>
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (floating != null && floatingDrag)
+        {
+            CancelPicture(); // the moved block goes back where it was
+            Message?.Invoke("ยกเลิกการย้าย (เมาส์หลุดจากหน้าต่าง) — ส่วนที่เลือกกลับที่เดิม");
+        }
+        if (resizeHandle >= 0)
+        {
+            CancelResize();
+            Message?.Invoke("ยกเลิกการย่อ-ขยาย (เมาส์หลุดจากหน้าต่าง)");
+        }
+        pendingMove = null;
+        if (panning)
+        {
+            panning = false;
+            Cursor = IdleCursor;
+        }
         if (drawing)
         {
+            // Keep what was drawn so far, as if the button had been released.
             drawing = false;
-            ReleaseMouseCapture();
+            StopEdgeScroll();
+            Editor.NotifyChanged();
         }
-        edgeTimer.Stop();
     }
 
     double Dpi => VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -403,6 +455,7 @@ public sealed class PatternCanvas : FrameworkElement
             CursorMoved?.Invoke(Editor.Mod(wx, Editor.Width), Editor.Mod(wy, Editor.Height));
             ViewChanged?.Invoke();
             if (floating != null) FollowPointer(wx, wy); // the block stays under the pointer while the view moves
+            if (resizeHandle >= 0) resizeTo = ResizedRect(wx, wy);
             if (Anchor != null) { UpdatePlacement(wx, wy); return; }
             if (drawing) { StrokeTo(wx, wy); return; }
         }
@@ -558,9 +611,13 @@ public sealed class PatternCanvas : FrameworkElement
             }
             else if (Editor.Tool == Tool.Select && Anchor == null)
             {
-                // Handles to grab for resizing
-                foreach (var hp in HandlePoints(s))
+                // Handles to grab for resizing (corners only when the selection is small on screen)
+                bool small = SmallOnScreen(s);
+                var pts = HandlePoints(s);
+                for (int i = 0; i < pts.Length; i++)
                 {
+                    if (small && !IsCornerHandle(i)) continue;
+                    var hp = pts[i];
                     var hr = new Rect(hp.X - 4, hp.Y - 4, 8, 8);
                     dc.DrawRectangle(Brushes.White, HoverShadow, hr);
                     dc.DrawRectangle(Brushes.White, HoverPen, hr);
@@ -771,6 +828,7 @@ public sealed class PatternCanvas : FrameworkElement
             resizeHandle = handle;
             resizeFrom = resizeTo = Editor.Selection!.Value;
             CaptureMouse();
+            edgeTimer.Start(); // pointing at the board's edge scrolls, so the selection can grow past the screen
             Message?.Invoke($"ลากเพื่อย่อ-ขยายส่วนที่เลือก {resizeFrom.W}×{resizeFrom.H} • Shift ที่มุม = คงสัดส่วน • Esc/คลิกขวา = ยกเลิก");
             return;
         }
@@ -956,12 +1014,12 @@ public sealed class PatternCanvas : FrameworkElement
 
     void StopEdgeScroll()
     {
-        if (!drawing && Anchor == null && floating == null) edgeTimer.Stop();
+        if (!drawing && Anchor == null && floating == null && resizeHandle < 0) edgeTimer.Stop();
     }
 
     void OnEdgeTick(object? sender, EventArgs e)
     {
-        if ((!drawing && Anchor == null && floating == null) || panning || spaceDown || !IsVisible) return;
+        if ((!drawing && Anchor == null && floating == null && resizeHandle < 0) || panning || spaceDown || !IsVisible) return;
         var p = Mouse.GetPosition(this);
         // Only scroll while the pointer is inside the canvas near an edge, not when it has left for the toolbar.
         if (p.X < 0 || p.Y < 0 || p.X > ActualWidth || p.Y > ActualHeight) return;

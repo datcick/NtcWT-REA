@@ -563,6 +563,40 @@ Test("Editor: moving the selection (lift + place) is one undo step and leaves th
     Check(e.Copy() && e.Clipboard is { Width: 2 }, "copy fills the clipboard");
 });
 
+Test("Editor: a move keeps the clipboard, has no selection while lifted, and Esc (CancelLift) leaves no trace", () =>
+{
+    var e = NewEditor(5, 1, 1, 2, 9, 7, 9);
+    e.Selection = new SelectionRect(3, 0, 1, 1);
+    e.Copy();                                           // clipboard: [7]
+    e.ActiveCode = 4;
+    e.FillAt(4, 0, true);                               // [1,2,9,7,4], one undo step
+    e.Undo();                                           // back to [1,2,9,7,9], one redo step
+    e.Dirty = false;
+
+    e.Selection = new SelectionRect(0, 0, 2, 1);
+    var block = e.LiftSelection()!;
+    Check(e.Selection == null, "no selection while lifted (Delete has nothing to wipe)");
+    Check(!e.FillSelection(e.EraseCode), "fill/delete do nothing mid-move");
+    Check(e.CancelLift(), "cancel");
+    Same([1, 2, 9, 7, 9], e.D.Cells, "back as it was");
+    Check(e.Selection == new SelectionRect(0, 0, 2, 1), $"selection back: {e.Selection}");
+    Check(!e.Dirty, "not marked unsaved");
+    Check(e.CanRedo, "the earlier redo step is still there");
+    e.Redo();
+    Same([1, 2, 9, 7, 4], e.D.Cells, "and it is the real one, not the lifted hole");
+    e.Undo();
+    Check(!e.CancelLift(), "nothing lifted any more");
+
+    e.Selection = new SelectionRect(0, 0, 2, 1);
+    block = e.LiftSelection()!;
+    e.Stamp(block, null, 2, 0, undoStep: false, setClipboard: false);
+    Same([9, 9, 1, 2, 9], e.D.Cells, "moved");
+    Check(e.Clipboard is { Width: 1 } c && c.Cells[0] == 7, "clipboard still holds what was copied before the move");
+    Check(!e.CancelLift(), "a finished move can't be cancelled, only undone");
+    e.Undo();
+    Same([1, 2, 9, 7, 9], e.D.Cells, "one undo step for the whole move");
+});
+
 Test("Editor: switching documents keeps each one's stitches, file, unsaved state and undo history", () =>
 {
     var e = NewEditor(2, 1, 1, 1);
