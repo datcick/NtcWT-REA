@@ -1,9 +1,9 @@
 # งานที่เหลือ — NtcWT Pattern Studio (Windows)
 
-อัปเดตล่าสุด: 2026-11-11 — ระยะ 0 ครบแล้ว (`NTC_REQUIRE_SAMPLES=1` 78 passed); แก้งานรีวิวครบ A1–A9 (รวม A8 Undo คืนสถานะบันทึกแล้ว + ปรับเวอร์ชัน 1.4.3 ใน `Directory.Build.props`), เตรียม Core ข้ามแพลตฟอร์ม L1/L2.1–L2.3 และตั้ง CI (`.github/workflows/ci.yml`) แล้ว — เป้าหมาย Linux: Debian x64 (Avalonia UI), กำลังเริ่ม L3 (`src/NtcWT.Desktop`) และรอผลรันจริงบน Linux/เครื่องทอจริง
+อัปเดตล่าสุด: 2026-11-11 — ระยะ 0 ครบแล้ว (`NTC_REQUIRE_SAMPLES=1` 78 passed); แก้งานรีวิวครบ A1–A9 (รวม A8 Undo คืนสถานะบันทึกแล้ว + ปรับเวอร์ชัน 1.4.3 ใน `Directory.Build.props`), เตรียม Core ข้ามแพลตฟอร์ม L1/L2.1–L2.3, พอร์ต UI ข้ามแพลตฟอร์ม L3 (`src/NtcWT.Desktop` Avalonia 11.3.23 สำหรับ Debian `linux-x64` + Windows) และอัปเดต CI (`.github/workflows/ci.yml`) แล้ว — ตรวจรอบสองแล้ว: ตัว Avalonia ใช้งานได้บน Windows (จำลองเมาส์/คีย์บอร์ด 44 ข้อผ่าน) แต่ยังไม่มีเทสต์ใน repo และยังไม่เคยรันบน Linux; **งานถัดไป = แผน R1–R7 ใน [docs/HANDOFF.md](docs/HANDOFF.md) §11.D** — ค้าง L4 แพ็กเกจ `.desktop`/`tar.gz`, ตรวจ CI บน GitHub, และ L5 ทดสอบบน Debian x64 จริง + เครื่องทอจริง
 งานที่เสร็จแล้ว (บั๊ก 1–9, UX/UI 10 รายการ, แก้จากรีวิว UX) อยู่ท้ายไฟล์ — รายละเอียดใน [docs/HANDOFF.md](docs/HANDOFF.md) และ [CHANGELOG.md](CHANGELOG.md)
 
-**2026-11-11:** งานแก้ไข (A1–A9) และแผน Linux (L0–L5, Debian x64 + Avalonia UI) อยู่ใน [docs/HANDOFF.md](docs/HANDOFF.md) §11 — A1–A9 + L1/L2.1–L2.3 (ส่วน Core + App Windows) เสร็จแล้ว ค้างเทสต์บน Linux จริงและทำ L3 (`src/NtcWT.Desktop`) ต่อ
+**2026-11-11:** งานแก้ไข (A1–A9) และแผน Linux (L0–L5, Debian x64 + Avalonia UI) อยู่ใน [docs/HANDOFF.md](docs/HANDOFF.md) §11 — L1/L2.1–L2.3 + L3 (`src/NtcWT.Desktop`) เสร็จพร้อม publish `linux-x64` (`0 warning, 0 error`) และตรวจ `--screenshot` บน Windows แล้ว; ค้าง L4 (`.desktop`/ไอคอน/`tar.gz`), L5 (ทดสอบโต้ตอบบน Debian x64 + แป้นไทย + USB จริง), และระยะ 1 (เครื่องทอจริง)
 
 ทำตามลำดับระยะ: ระยะ 0 เสร็จแล้ว, ระยะ 1 เป็นความเสี่ยงใหญ่ที่สุดของโปรเจกต์ (ยังไม่เคยมีไฟล์จากโปรแกรมนี้เข้าเครื่องทอจริง)
 
@@ -118,9 +118,18 @@
 - [x] ย้าย `Editor` จาก App ไป Core (namespace `NtcWT.Core`) + เทสต์ 8 รายการ: undo/redo, เท/เททั้งผืน/ลวดลาย, รูปทรงทึบ+ลวดลาย, ขนาดแปรง N×N, วาดทะลุขอบ, ส่วนที่เลือก/คัดลอก/วาง, เปิดไฟล์ใหม่ล้าง undo, undo ค่าเครื่อง
 - [ ] แยก `MainWindow.xaml.cs` (~75 KB) และ `Dialogs.cs` เป็นไฟล์ตามหน้าที่ — ทำทีละส่วนเมื่อต้องเข้าไปแก้ ไม่รื้อทั้งหมดทีเดียว
 - [x] Undo ครอบคลุมการเปลี่ยนค่าเครื่อง (F2) และตาราง Feeder (F3) — `Editor.ChangeSettings` เก็บค่าเครื่องในขั้น undo ด้วย, F2 ที่เปลี่ยนขนาดด้วย = 1 ขั้น
-- [x] GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)): matrix `windows-latest` + `ubuntu-latest` build Core + Tests และ job Windows build + publish `NtcWT.exe` เป็น artifact
+- [x] GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)): matrix `windows-latest` + `ubuntu-latest` build Core + Tests + `NtcWT.Desktop` (Avalonia), publish `NtcWT-win-x64` (`NtcWT.exe` WPF) และ `NtcWT-linux-x64` (`NtcWT` ELF Avalonia) เป็น artifact
 - [x] **(1.4.3, 2026-11-11)** งานรีวิว A1–A9 (รวม A8 Undo กลับจุดที่บันทึกแล้วล้างสถานะยังไม่บันทึก), แยก `SafeFile`/`AppSettings`/`CrashLog`/`RemovableDrives`/`SaveToFile`/`RestoreOrphans`/`EncodePng`/`PathComparer` เข้า Core (L1, L2.1–L2.3), ย้าย `<Version>1.4.3</Version>` ไป [Directory.Build.props](Directory.Build.props)
-- [ ] **(2026-11-11)** เริ่ม L3 (`src/NtcWT.Desktop` Avalonia สำหรับ Debian x64 + Windows) และตรวจผลรัน Linux CI (`ubuntu-latest`) ดู [docs/HANDOFF.md](docs/HANDOFF.md) §11
+- [x] **(2026-11-11) L3 `src/NtcWT.Desktop` (Avalonia 11.3.23)**: พอร์ตหน้าจอตามตัว WPF — เทียบชื่อเมธอด/เมนูแล้วไม่พบคำสั่งที่ขาด แต่ "ครบ" ยังต้องยืนยันด้วยเทสต์ (R1) และเครื่อง Linux จริง (ฟอนต์ Sarabun + IBM Plex Mono ฝังในโปรเจกต์, เมนู/ปุ่มลัดด้วย `PhysicalKey`, `PatternCanvas` + `RulerControl` + วางแบบลอย/จุดจับ 8 จุด, แท็บ + session, `PreviewPane`, `HomeScreen`, ลวดลายเทสี, `PatternBrowser` + `PatternOpenWindow` + USB, F2/F3/F4/`ImportImageDialog`/`Dialogs`/`Msg`, USB 8.3 uppercase + เตือน eject, `--screenshot`) — build 0 warning ทั้ง Windows และ `linux-x64` + publish `linux-x64` single-file ผ่าน + ตรวจ `--screenshot` หน้าแรกและกระดาน `0.MD` บน Windows แล้ว
+- [ ] **(2026-11-11) แผนแก้ไขรอบถัดไป R1–R7** — รายละเอียดใน [docs/HANDOFF.md](docs/HANDOFF.md) §11.D (ทำ R1–R5 ก่อน L4–L5 เพราะไม่ต้องมีเครื่อง Linux)
+  - [ ] R1 ชุดทดสอบหน้าจอ `tests/NtcWT.Desktop.Tests` (Avalonia headless) + รันบน CI ทั้ง Windows และ Ubuntu + ให้เทสต์ไม่แตะโฟลเดอร์ข้อมูลผู้ใช้
+  - [ ] R2 `/mnt/` บน Linux ไม่ถูกนับเป็น USB ถ้าไม่ใช่สื่อถอดได้ (`RemovableDrives.cs`) + เทสต์
+  - [ ] R3 กันบันทึกผิดแท็บเมื่อหน้าต่างเลือกไฟล์ของระบบไม่ล็อกหน้าต่างหลัก (`SaveAsync`/`OnExport`) — ยังไม่ได้ทำซ้ำ
+  - [ ] R4 เรื่องเล็กของตัว Avalonia: tar.gz + สิทธิ์ execute ใน CI, ข้อความ "ของ Windows", ลบ `Avalonia.Fonts.Inter`, หัวแท็บ Pre-flight, `--screenshot` ซ้ำสองที่, ป้าย `D0`, ไอคอน PNG
+  - [ ] R5 Core: เทสต์อิสระของ Mode 1, `SessionStore.Save` เมื่อไฟล์แท็บหาย, ลอง WPF 1.4.3 ด้วยมือ + จับเวลา `SaveSession`
+  - [ ] R6 ทดสอบบนเครื่อง Linux จริง (= L4–L5 ด้านล่าง)
+  - [ ] R7 ผู้ใช้ตัดสินใจ: เลิกตัว WPF เมื่อ Avalonia ผ่านการลองใช้ (ตอนนี้โค้ดหน้าจอซ้ำสองชุด — แก้บั๊กต้องแก้ทั้งสองที่)
+- [ ] **L4–L5 Linux & CI**: จัดแพ็กเกจ Debian x64 (`ntcwt.desktop` + ไอคอน PNG + `tar.gz` + คู่มือสั้นไทย), ตรวจผลรัน `ubuntu-latest` CI หลัง push, และทดสอบบนเครื่อง Debian x64 จริง (X11/Wayland, แป้นไทย/IME, USB FAT 8.3 + eject, `kill -9`, HiDPI) ดู [docs/HANDOFF.md](docs/HANDOFF.md) §11
 - [x] เลขเวอร์ชัน (`<Version>` ใน [Directory.Build.props](Directory.Build.props)) แสดงที่ เกี่ยวกับ และหน้าแรก — **เพิ่มเลขทุกครั้งที่ส่งตัวติดตั้งให้โรงงาน**
 
 ## ไว้ทีหลัง

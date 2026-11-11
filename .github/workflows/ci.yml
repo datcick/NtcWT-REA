@@ -30,11 +30,14 @@ jobs:
       - name: Run NtcWT.Tests
         run: dotnet run --project tests/NtcWT.Tests -c Release
 
-      - name: Build NtcWT.App (Windows)
+      - name: Build NtcWT.Desktop (Avalonia)
+        run: dotnet build src/NtcWT.Desktop/NtcWT.Desktop.csproj -c Release
+
+      - name: Build NtcWT.App (WPF, Windows)
         if: runner.os == 'Windows'
         run: dotnet build src/NtcWT.App/NtcWT.App.csproj -c Release
 
-      - name: Publish single-file Windows exe
+      - name: Publish single-file Windows exe (WPF)
         if: runner.os == 'Windows'
         run: >
           dotnet publish src/NtcWT.App/NtcWT.App.csproj -c Release -r win-x64
@@ -50,4 +53,22 @@ jobs:
         with:
           name: NtcWT-win-x64
           path: dist/NtcWT.exe
+          retention-days: 14
+
+      - name: Publish single-file Linux binary (Avalonia)
+        if: runner.os == 'Linux'
+        run: >
+          dotnet publish src/NtcWT.Desktop/NtcWT.Desktop.csproj -c Release -r linux-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -o dist/linux-x64
+
+      - name: Upload Linux artifact
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NtcWT-linux-x64
+          path: dist/linux-x64/NtcWT
           retention-days: 14

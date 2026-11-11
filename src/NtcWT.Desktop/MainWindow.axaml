@@ -1,0 +1,373 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:NtcWT.Desktop"
+        x:Class="NtcWT.Desktop.MainWindow"
+        Title="NtcWT Pattern Studio"
+        Width="1360" Height="860" MinWidth="980" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        DragDrop.AllowDrop="True"
+        Icon="avares://NtcWT/Assets/app.ico">
+    <DockPanel LastChildFill="True">
+        <!-- Menu + main actions -->
+        <Border DockPanel.Dock="Top" Background="{x:Static local:AppTheme.Bar}" BorderBrush="{x:Static local:AppTheme.Border}" BorderThickness="0,0,0,1" Padding="4,2">
+            <DockPanel>
+                <Menu DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <MenuItem Header="ไฟล์">
+                        <MenuItem Header="หน้าแรก (ไฟล์ล่าสุด)" Click="OnShowHome" />
+                        <Separator />
+                        <MenuItem Header="ลายใหม่ (แท็บใหม่)..." InputGesture="Ctrl+N" Click="OnNew" />
+                        <MenuItem Header="เปิดไฟล์ลายหรือรูปภาพ (แท็บใหม่)..." InputGesture="Ctrl+O" Click="OnOpen" />
+                        <MenuItem Header="นำเข้ารูปภาพลงในลายนี้ (ขนาดจริง)..." InputGesture="Ctrl+I" Click="OnImportImage" />
+                        <MenuItem x:Name="MenuRecentFiles" Header="ไฟล์ล่าสุด" SubmenuOpened="OnRecentFilesSubmenuOpened" />
+                        <MenuItem Header="ลายตัวอย่าง..." Click="OnSamples" />
+                        <Separator />
+                        <MenuItem Header="บันทึก" InputGesture="Ctrl+S" Click="OnSave" />
+                        <MenuItem Header="บันทึกเป็น... (เช่น ลง USB)" InputGesture="Ctrl+Shift+S" Click="OnSaveAs" />
+                        <MenuItem Header="ส่งออกเป็น">
+                            <MenuItem Header="ไฟล์เครื่องทอ .WAC (PaiLung 3J)" Tag="WAC" Click="OnExport" />
+                            <MenuItem Header="ภาพ .BMP 24-bit" Tag="BMP24" Click="OnExport" />
+                            <MenuItem Header="ภาพ .BMP 8-bit (รหัสสี = index)" Tag="BMP8" Click="OnExport" />
+                            <MenuItem Header="ภาพ .PNG (ผืนเดี่ยว)" Tag="PNG" Click="OnExport" />
+                            <MenuItem Header="ภาพ .PNG ต่อลาย 3×3" Tag="PNG3" Click="OnExport" />
+                            <MenuItem Header="ไฟล์ .PCX (ZSoft)" Tag="PCX" Click="OnExport" />
+                        </MenuItem>
+                        <Separator />
+                        <MenuItem Header="ปิดแท็บนี้" InputGesture="Ctrl+W" Click="OnCloseTab" />
+                        <MenuItem Header="ออกจากโปรแกรม (งานที่เปิดอยู่จะกลับมาครั้งหน้า)" Click="OnExit" />
+                    </MenuItem>
+                    <MenuItem Header="แก้ไข">
+                        <MenuItem Header="ย้อนกลับ (Undo)" InputGesture="Ctrl+Z" Click="OnUndo" />
+                        <MenuItem Header="ทำซ้ำ (Redo)" InputGesture="Ctrl+Y" Click="OnRedo" />
+                        <Separator />
+                        <MenuItem Header="คัดลอกบล็อกที่เลือก" InputGesture="Ctrl+C" Click="OnCopy" />
+                        <MenuItem Header="วาง (ติดเมาส์ คลิกเพื่อวาง)" InputGesture="Ctrl+V" Click="OnPaste" />
+                        <MenuItem Header="ลบบล็อกที่เลือก (เป็น MISS)" InputGesture="Delete" Click="OnDeleteSelection" />
+                        <MenuItem Header="เติมส่วนที่เลือก (สีวาดหรือลวดลาย)" Click="OnFillSelection" />
+                        <MenuItem Header="บันทึกส่วนที่เลือกเป็นลวดลาย (ไว้เทสี)" Click="OnSaveSelectionAsTile" />
+                        <Separator />
+                        <MenuItem Header="เลื่อนลายครึ่งผืน (ตรวจรอยต่อ)" Click="OnShiftHalf" />
+                        <MenuItem Header="กลับด้านซ้าย-ขวา" Click="OnFlipH" />
+                        <MenuItem Header="กลับด้านบน-ล่าง" Click="OnFlipV" />
+                        <MenuItem Header="ปรับขนาดลาย..." Click="OnResize" />
+                        <Separator />
+                        <MenuItem Header="ล้างทั้งผืนเป็น MISS" Click="OnClear" />
+                    </MenuItem>
+                    <MenuItem Header="มุมมอง">
+                        <MenuItem Header="ขยาย" Click="OnZoomIn" />
+                        <MenuItem Header="ย่อ" Click="OnZoomOut" />
+                        <MenuItem Header="พอดีหน้าจอ" InputGesture="D0" Click="OnFit" />
+                        <MenuItem Header="จัดกึ่งกลาง" Click="OnCenter" />
+                        <Separator />
+                        <MenuItem x:Name="MenuRuler" Header="ไม้บรรทัดเข็ม/แถว" ToggleType="CheckBox" IsChecked="True" />
+                        <MenuItem x:Name="MenuGrid" Header="เส้นตาราง" ToggleType="CheckBox" IsChecked="True" />
+                        <MenuItem x:Name="MenuSurround" Header="แสดงลายต่อรอบ 4 ทิศ" ToggleType="CheckBox" IsChecked="True" />
+                        <MenuItem x:Name="MenuDim" Header="หรี่ลายรอบนอก" ToggleType="CheckBox" IsChecked="True" />
+                        <MenuItem x:Name="MenuPanels" Header="แผงด้านขวา" ToggleType="CheckBox" IsChecked="True" />
+                    </MenuItem>
+                    <MenuItem Header="เครื่องทอ">
+                        <MenuItem Header="ตั้งค่าเครื่อง (Mode / Gauge / Needles)..." InputGesture="F2" Click="OnMachine" />
+                        <MenuItem Header="ตาราง Feeder KNIT / TUCK..." InputGesture="F3" Click="OnFeeders" />
+                        <MenuItem Header="ตรวจสอบก่อนส่งเครื่อง (Pre-flight)" InputGesture="F4" Click="OnValidate" />
+                    </MenuItem>
+                    <MenuItem Header="ช่วยเหลือ">
+                        <MenuItem Header="ปุ่มลัด..." InputGesture="F1" Click="OnShortcuts" />
+                        <MenuItem Header="เกี่ยวกับ NtcWT..." Click="OnAbout" />
+                    </MenuItem>
+                </Menu>
+
+                <StackPanel Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="2">
+                    <Border Width="1" Height="18" Margin="4,0" Background="{x:Static local:AppTheme.Border}" />
+                    <Button Classes="icon" Content="{local:Icon new}" Click="OnNew" ToolTip.Tip="ลายใหม่ (Ctrl+N)" />
+                    <Button Classes="icon" Content="{local:Icon open}" Click="OnOpen" ToolTip.Tip="เปิดไฟล์ (Ctrl+O) — เปิดจาก USB: เลือกไดรฟ์ USB ทางซ้ายของหน้าต่าง" />
+                    <Button Classes="icon" Content="{local:Icon image}" Click="OnImportImage"
+                            ToolTip.Tip="นำเข้ารูปภาพลงในลายนี้ ขนาดจริง 1 พิกเซล = 1 เข็ม ขนาดลายไม่เปลี่ยน (Ctrl+I)&#x0a;ต้องการลายใหม่ขนาดเท่ารูป: เปิดไฟล์ (Ctrl+O)" />
+                    <Button Classes="icon" Content="{local:Icon save}" Click="OnSave" ToolTip.Tip="บันทึก (Ctrl+S) — บันทึกลง USB: ไฟล์ › บันทึกเป็น แล้วเลือกไดรฟ์ USB" />
+                    <Border Width="1" Height="18" Margin="4,0" Background="{x:Static local:AppTheme.Border}" />
+                    <Button Classes="icon" Content="{local:Icon undo}" Click="OnUndo" ToolTip.Tip="ย้อนกลับ (Ctrl+Z)" />
+                    <Button Classes="icon" Content="{local:Icon redo}" Click="OnRedo" ToolTip.Tip="ทำซ้ำ (Ctrl+Y)" />
+                    <Border Width="1" Height="18" Margin="4,0" Background="{x:Static local:AppTheme.Border}" />
+                    <Button Classes="icon" Click="OnMachine" ToolTip.Tip="ตั้งค่าเครื่องทอ: Mode, Gauge, Needles, Feeder (F2)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ContentControl Content="{local:Icon machine}" VerticalAlignment="Center" />
+                            <TextBlock Text="ตั้งค่าเครื่อง" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="icon" Click="OnFeeders" ToolTip.Tip="ตาราง Feeder KNIT / TUCK (F3)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ContentControl Content="{local:Icon feeder}" VerticalAlignment="Center" />
+                            <TextBlock Text="Feeder" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="icon" Click="OnValidate" ToolTip.Tip="ตรวจสอบก่อนส่งเครื่อง (F4)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ContentControl Content="{local:Icon check}" VerticalAlignment="Center" />
+                            <TextBlock Text="ตรวจสอบ" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Tool options: changes with the selected tool -->
+        <Border DockPanel.Dock="Top" Background="{x:Static local:AppTheme.Panel}" BorderBrush="{x:Static local:AppTheme.Border}" BorderThickness="0,0,0,1" Height="46" Padding="10,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ContentControl x:Name="OptionsToolIcon" Foreground="{x:Static local:AppTheme.Accent}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="OptionsToolName" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    <Border Width="1" Height="22" Margin="12,0" Background="{x:Static local:AppTheme.Border}" />
+
+                    <StackPanel x:Name="BrushOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="ขนาดแปรง" Classes="caption" Margin="0,0,8,0" />
+                        <StackPanel x:Name="BrushGrid" Orientation="Horizontal" Spacing="3" />
+                        <StackPanel x:Name="BrushPanel" Orientation="Horizontal" Margin="6,0,0,0" />
+                        <Border Width="1" Height="22" Margin="12,0" Background="{x:Static local:AppTheme.Border}" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="DitherOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="ลาย Dither" Classes="caption" Margin="0,0,8,0" />
+                        <ComboBox x:Name="DitherBox" Width="156" SelectedIndex="0" SelectionChanged="OnDitherChanged">
+                            <ComboBoxItem Content="หมากรุก (Checker)" />
+                            <ComboBoxItem Content="Rib 1×1 แนวตั้ง" />
+                            <ComboBoxItem Content="Twill ทแยง" />
+                            <ComboBoxItem Content="จุด 25%" />
+                        </ComboBox>
+                        <Border Width="1" Height="22" Margin="12,0" Background="{x:Static local:AppTheme.Border}" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="ShapeOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="แบบ" Classes="caption" Margin="0,0,8,0" />
+                        <RadioButton x:Name="ShapeOutline" GroupName="shape" Classes="raised" Padding="8,3" Margin="0,0,3,0"
+                                     Click="OnShapeStyle" ToolTip.Tip="เฉพาะขอบ" />
+                        <RadioButton x:Name="ShapeFilled" GroupName="shape" Classes="raised" Padding="8,3"
+                                     Click="OnShapeStyle" ToolTip.Tip="ทึบ (Shift + ปุ่มลัด)" />
+                        <Border Width="1" Height="22" Margin="12,0" Background="{x:Static local:AppTheme.Border}" />
+                    </StackPanel>
+
+                    <!-- Fill source -->
+                    <StackPanel x:Name="FillSourceOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="เติมด้วย" Classes="caption" Margin="0,0,8,0" />
+                        <RadioButton x:Name="FillWithColor" GroupName="fillsource" Classes="raised" Padding="8,3" Margin="0,0,3,0"
+                                     Click="OnFillSource" ToolTip.Tip="เติมพื้นที่ด้วยสีวาด">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Border x:Name="FillColorChip" Width="12" Height="12" CornerRadius="3" BorderBrush="{x:Static local:AppTheme.BorderStrong}" BorderThickness="1" VerticalAlignment="Center" />
+                                <TextBlock Text="สีวาด" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="FillWithTile" GroupName="fillsource" Classes="raised" Padding="8,3"
+                                     Click="OnFillSource" ToolTip.Tip="เติมพื้นที่ด้วยลวดลายที่เลือกในแถบลวดลายทางขวา">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <ContentControl Content="{local:Icon dither, Size=12}" VerticalAlignment="Center" />
+                                <TextBlock Text="ลวดลาย" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <Border Width="1" Height="22" Margin="12,0" Background="{x:Static local:AppTheme.Border}" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="ContiguousOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="ChkContiguous" Content="เฉพาะพื้นที่ติดกัน" IsChecked="True" VerticalAlignment="Center"
+                                  IsCheckedChanged="OnContiguousChanged" ToolTip.Tip="ติ๊ก = เทเฉพาะพื้นที่สีเดียวกันที่ติดกัน • ไม่ติ๊ก = เททุกจุดที่เป็นสีนั้นทั้งผืน (ปุ่มลัด A)" />
+                        <Border Width="1" Height="22" Margin="12,0" Background="{x:Static local:AppTheme.Border}" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="SelectOptions" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                        <Button Content="ย่อ-ขยาย..." Click="OnResizeSelection"
+                                ToolTip.Tip="พิมพ์ขนาดใหม่ของส่วนที่เลือก (หรือลากจุดที่มุม/ขอบกรอบ • Shift ที่มุม = คงสัดส่วน)" />
+                        <Button Content="เติมส่วนที่เลือก" Click="OnFillSelection"
+                                ToolTip.Tip="เติมส่วนที่เลือกทั้งหมดด้วยสีวาดหรือลวดลาย (ตามที่เลือกทางซ้าย)" />
+                        <Button Content="บันทึกเป็นลวดลาย" Click="OnSaveSelectionAsTile"
+                                ToolTip.Tip="เก็บส่วนที่เลือกไว้เป็นลวดลายในแถบทางขวา (เหมือนปุ่ม +)" />
+                        <Border Width="1" Height="22" Margin="8,0" Background="{x:Static local:AppTheme.Border}" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="WrapOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="ChkWrap" Content="วาดทะลุขอบ" IsChecked="True" IsCheckedChanged="OnWrapChanged" VerticalAlignment="Center"
+                                  ToolTip.Tip="วาดเลยขอบลายแล้วไปต่อที่อีกด้าน — สำหรับลายที่ต่อกันรอบผ้า" />
+                        <Border Width="1" Height="22" Margin="12,0" Background="{x:Static local:AppTheme.Border}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Saved fill patterns -->
+                <DockPanel x:Name="TileBar" VerticalAlignment="Center">
+                    <TextBlock DockPanel.Dock="Left" Text="ลวดลาย" Classes="caption" Margin="0,0,6,0" />
+                    <Button x:Name="AddTileButton" DockPanel.Dock="Left" Classes="icon" Content="{local:Icon add}"
+                            Click="OnSaveSelectionAsTile" Margin="0,0,4,0"
+                            ToolTip.Tip="บันทึกส่วนที่เลือกเป็นลวดลาย — ใช้เครื่องมือเลือกบล็อก (M) ลากเลือกพื้นที่ แล้วกดปุ่มนี้" />
+                    <ScrollViewer x:Name="TileScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="TileStrip" Orientation="Horizontal" />
+                    </ScrollViewer>
+                </DockPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Status bar -->
+        <Border DockPanel.Dock="Bottom" Background="{x:Static local:AppTheme.Bar}" BorderBrush="{x:Static local:AppTheme.Border}" BorderThickness="0,1,0,0" Height="30" Padding="10,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock x:Name="StatusFile" Classes="caption" Margin="0,0,14,0" />
+                    <StackPanel x:Name="SavedState" Orientation="Horizontal" Margin="0,0,14,0" VerticalAlignment="Center" Spacing="5">
+                        <ContentControl x:Name="SavedIcon" VerticalAlignment="Center" />
+                        <TextBlock x:Name="SavedText" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button Classes="icon" Content="{local:Icon zoom-out, Size=14}" Click="OnZoomOut" MinHeight="22" MinWidth="24" Padding="4,2" ToolTip.Tip="ย่อ (-)" />
+                    <Slider x:Name="ZoomSlider" Width="110" Minimum="0" Maximum="22" Value="15" IsSnapToTickEnabled="True" TickFrequency="1"
+                            VerticalAlignment="Center" ToolTip.Tip="ซูม (ล้อเมาส์ หรือ + / -)" />
+                    <Button Classes="icon" Content="{local:Icon zoom-in, Size=14}" Click="OnZoomIn" MinHeight="22" MinWidth="24" Padding="4,2" ToolTip.Tip="ขยาย (+)" />
+                    <TextBlock x:Name="StatusZoom" Classes="caption" Width="46" TextAlignment="Right" />
+                    <Button Classes="icon" Content="{local:Icon fit, Size=14}" Click="OnFit" MinHeight="22" MinWidth="24" Padding="4,2" Margin="4,0,0,0" ToolTip.Tip="พอดีหน้าจอ (0)" />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusCoord" Text="X 0 · Y 0" Width="104" Classes="caption" FontFamily="{x:Static local:AppTheme.MonoFont}" />
+                    <TextBlock x:Name="StatusSize" Width="120" Classes="caption" />
+                </StackPanel>
+                <TextBlock x:Name="StatusMessage" Classes="caption" TextTrimming="CharacterEllipsis" Margin="8,0" />
+            </DockPanel>
+        </Border>
+
+        <!-- Tool strip -->
+        <Border DockPanel.Dock="Left" Background="{x:Static local:AppTheme.Panel}" BorderBrush="{x:Static local:AppTheme.Border}" BorderThickness="0,0,1,0" Width="48">
+            <StackPanel x:Name="ToolGrid" Margin="0,6,0,0" HorizontalAlignment="Center" />
+        </Border>
+
+        <!-- Right panels -->
+        <Border x:Name="RightDock" DockPanel.Dock="Right" Width="272" Background="{x:Static local:AppTheme.Panel}" BorderBrush="{x:Static local:AppTheme.Border}" BorderThickness="1,0,0,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <Expander x:Name="PreviewPanel">
+                        <Expander.Header>
+                            <TextBlock x:Name="PreviewLabel" Text="พรีวิวต่อลาย 3×3" Foreground="{x:Static local:AppTheme.TextSecondary}" FontWeight="SemiBold" />
+                        </Expander.Header>
+                        <StackPanel>
+                            <Border x:Name="PreviewHost" Background="{x:Static local:AppTheme.Back}" Height="210" CornerRadius="4" ClipToBounds="True" />
+                            <Grid Margin="0,8,0,0" ColumnDefinitions="*,6,72">
+                                <ComboBox x:Name="PreviewMode" Grid.Column="0" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="OnPreviewModeChanged">
+                                    <ComboBoxItem Content="เนื้อผ้าต่อลาย" />
+                                    <ComboBoxItem Content="แถวเครื่อง (Storage)" />
+                                </ComboBox>
+                                <ComboBox x:Name="PreviewRepeat" Grid.Column="2" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="OnPreviewModeChanged">
+                                    <ComboBoxItem Content="3×3" />
+                                    <ComboBoxItem Content="5×5" />
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
+
+                    <Expander x:Name="ColorsPanel">
+                        <Expander.Header>
+                            <TextBlock Text="สีด้าย" Foreground="{x:Static local:AppTheme.TextSecondary}" FontWeight="SemiBold" />
+                        </Expander.Header>
+                        <StackPanel>
+                            <DockPanel>
+                                <Grid Width="46" Height="40" Margin="0,0,10,0" Cursor="Hand" Background="Transparent"
+                                      ToolTip.Tip="สีวาด (หน้า) / สีลบ (หลัง) — คลิกเพื่อสลับ (X) • คลิกขวาบนกระดาน = ดูดสีลบ">
+                                    <Border x:Name="SwatchBg" Width="28" Height="24" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                            CornerRadius="4" BorderBrush="{x:Static local:AppTheme.BorderStrong}" BorderThickness="1" />
+                                    <Border x:Name="SwatchFg" Width="28" Height="24" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                            CornerRadius="4" BorderBrush="{x:Static local:AppTheme.Text}" BorderThickness="1.5" />
+                                </Grid>
+                                <Button DockPanel.Dock="Right" Classes="icon" Content="{local:Icon swap}" Click="OnSwapColorsClick"
+                                        VerticalAlignment="Center" ToolTip.Tip="สลับสีวาด/สีลบ (X)" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="SwatchFgText" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="SwatchBgText" Foreground="{x:Static local:AppTheme.TextSecondary}" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+
+                            <WrapPanel x:Name="ColorStrip" Margin="0,10,0,0" />
+
+                            <Border x:Name="MissChip" Margin="0,8,0,0" Height="30" CornerRadius="5" Cursor="Hand" Background="{x:Static local:AppTheme.Input}"
+                                    BorderBrush="{x:Static local:AppTheme.BorderStrong}" BorderThickness="1"
+                                    PointerPressed="OnMissChipPressed"
+                                    ToolTip.Tip="MISS (รหัส 9) — เข็มไม่ถัก ด้ายลอยผ่านด้านหลัง (ปุ่มลัด 9)&#x0a;คลิกซ้าย = วาด MISS • คลิกขวา = ใช้เป็นสีลบ">
+                                <TextBlock Text="MISS — ลอยเข็ม (9)" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock x:Name="PaletteModeNote" TextWrapping="Wrap" Foreground="{x:Static local:AppTheme.Warning}" FontSize="11.5" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </Expander>
+
+                    <Expander x:Name="InfoPanel">
+                        <Expander.Header>
+                            <TextBlock Text="ข้อมูลลาย" Foreground="{x:Static local:AppTheme.TextSecondary}" FontWeight="SemiBold" />
+                        </Expander.Header>
+                        <StackPanel>
+                            <Grid x:Name="InfoGrid">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                            </Grid>
+                            <Button Margin="0,10,0,0" HorizontalAlignment="Left" Click="OnEditHeaderNameQuick">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <ContentControl Content="{local:Icon edit, Size=14}" VerticalAlignment="Center" />
+                                    <TextBlock Text="แก้ชื่อในเครื่อง..." VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Border x:Name="RawRowsNote" IsVisible="False" Background="{x:Static local:AppTheme.WarningSoft}" CornerRadius="5" Padding="8,6" Margin="0,10,0,0">
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{x:Static local:AppTheme.Warning}"
+                                           Text="ไฟล์นี้เปิดแบบ “แถวเครื่อง” (แต่ละแถว = 1 รอบ Feeder) เพื่อไม่ให้ข้อมูลหาย การบันทึกจะเขียนแถวตามที่เห็นตรงๆ ตาราง Feeder จะไม่ถูกนำมาคำนวณ" />
+                            </Border>
+                        </StackPanel>
+                    </Expander>
+
+                    <Expander x:Name="ViewPanel">
+                        <Expander.Header>
+                            <TextBlock Text="มุมมอง" Foreground="{x:Static local:AppTheme.TextSecondary}" FontWeight="SemiBold" />
+                        </Expander.Header>
+                        <StackPanel Spacing="6">
+                            <CheckBox x:Name="ChkSurround" Content="แสดงลายต่อรอบ 4 ทิศ" IsChecked="True" IsCheckedChanged="OnPanelViewOption" />
+                            <CheckBox x:Name="ChkGrid" Content="เส้นตาราง" IsChecked="True" IsCheckedChanged="OnPanelViewOption" />
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Document tabs above the drawing area -->
+        <DockPanel LastChildFill="True">
+            <Border DockPanel.Dock="Top" Background="{x:Static local:AppTheme.Panel}" BorderBrush="{x:Static local:AppTheme.Border}" BorderThickness="0,0,0,1" Height="34" Padding="6,4,6,0">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Classes="icon" Content="{local:Icon add, Size=14}" Click="OnNewTab"
+                            MinHeight="26" VerticalAlignment="Center" Margin="4,0,0,4" ToolTip.Tip="ลายใหม่ในแท็บใหม่ (Ctrl+N)" />
+                    <ScrollViewer x:Name="TabScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="TabStrip" Orientation="Horizontal" />
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <!-- Drawing area with rulers -->
+            <Grid x:Name="CanvasArea" Background="{x:Static local:AppTheme.Back}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="RulerCorner" Width="34" Height="20" Background="{x:Static local:AppTheme.Panel}" BorderBrush="{x:Static local:AppTheme.Border}" BorderThickness="0,0,1,1"
+                        Cursor="Hand" PointerPressed="OnRulerCornerClick" ToolTip.Tip="คลิกเพื่อปรับมุมมองพอดีหน้าจอ (0)">
+                    <TextBlock Text="เข็ม" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{x:Static local:AppTheme.TextMuted}" />
+                </Border>
+                <Border x:Name="TopRulerHost" Grid.Row="0" Grid.Column="1" />
+                <Border x:Name="LeftRulerHost" Grid.Row="1" Grid.Column="0" />
+                <Border x:Name="CanvasHost" Grid.Row="1" Grid.Column="1" />
+                <Border x:Name="HomeHost" Grid.Row="0" Grid.RowSpan="2" Grid.Column="0" Grid.ColumnSpan="2" IsVisible="False" />
+
+                <!-- Short confirmation that fades out -->
+                <Border x:Name="Toast" Grid.Row="0" Grid.RowSpan="2" Grid.Column="0" Grid.ColumnSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                        Margin="0,0,0,28" Padding="14,9" CornerRadius="8" Background="{x:Static local:AppTheme.Popup}"
+                        BorderBrush="{x:Static local:AppTheme.BorderStrong}" BorderThickness="1" IsHitTestVisible="False" Opacity="0" IsVisible="False">
+                    <Border.Transitions>
+                        <Transitions>
+                            <DoubleTransition Property="Opacity" Duration="0:0:0.35" />
+                        </Transitions>
+                    </Border.Transitions>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ContentControl x:Name="ToastIcon" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ToastText" VerticalAlignment="Center" MaxWidth="560" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </DockPanel>
+    </DockPanel>
+</Window>
