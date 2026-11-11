@@ -904,7 +904,7 @@ public partial class MainWindow : Window
         leftRuler.InvalidateVisual();
         UpdateSwatches();
 
-        if (editor.Width * editor.Height <= AutoCompileMaxCells) EnsureCompiled();
+        if ((long)editor.Width * editor.Height <= AutoCompileMaxCells) EnsureCompiled();
         UpdateTitleAndInfo();
         RefreshPreview();
     }
@@ -1240,11 +1240,9 @@ public partial class MainWindow : Window
     /// </summary>
     bool ConfirmUsbFileName(string path)
     {
-        bool removable;
-        try { removable = new DriveInfo(Path.GetPathRoot(path)!).DriveType == DriveType.Removable; }
-        catch (ArgumentException) { return true; } // network paths and the like
+        if (!SystemRemovableDrives.Instance.IsRemovablePath(path)) return true;
         string name = Path.GetFileName(path);
-        if (!removable || (name.Length <= 11 && name.All(c => c is > ' ' and <= '~'))) return true;
+        if (PatternFile.IsMachineFriendlyFileName(name)) return true;
         return Msg.Show(this,
             $"กำลังบันทึกลงแฟลชไดรฟ์ด้วยชื่อ {name}\n\n" +
             "ชื่อไฟล์สำหรับเครื่องทอควรเป็นภาษาอังกฤษ/ตัวเลข ไม่มีช่องว่าง และยาวไม่เกิน 11 ตัวอักษรรวม .MD (เช่น ARGYLE01.MD) " +
@@ -1260,24 +1258,15 @@ public partial class MainWindow : Window
     {
         if (!RunPreflight(askOnWarnings)) return false;
         var doc = editor.Doc;
-        var s = doc.Settings.Clone();
-        s.WacFormat = path.EndsWith(".wac", StringComparison.OrdinalIgnoreCase);
-
-        // .WAC exports skip the name dialog: a pattern whose name was never chosen takes the file name.
-        s.PatternName = HeaderNameFor(path);
-        string nameNote = $" • ชื่อในเครื่องทอ: {s.PatternName}";
-
-        // An edited or brand-new pattern gets today's date; an unchanged opened file keeps its original header bytes.
-        // (New patterns used to keep the date of whatever was open before, or the built-in 2026-10-22.)
-        if (s.NeedsDateStamp(editor.Dirty)) s.StampToday();
+        string headerName = HeaderNameFor(path);
+        string nameNote = $" • ชื่อในเครื่องทอ: {headerName}";
 
         try
         {
-            var result = PatternFile.Compile(new PatternDocument { Design = doc.Design, Settings = s, RawRows = doc.RawRows });
-            WriteVerified(path, result.FileBytes);
+            var result = PatternFile.SaveToFile(doc, path, headerName, editor.Dirty);
             if (!asCopy)
             {
-                doc.Settings = s;
+                doc.Settings = result.Settings;
                 editor.FilePath = path;
                 editor.HeaderNameExplicit = true;
                 editor.Dirty = false;
@@ -1295,31 +1284,6 @@ public partial class MainWindow : Window
         {
             Msg.Show(this, $"บันทึกไม่สำเร็จ (ไฟล์เดิมไม่ถูกแตะต้อง):\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
-        }
-    }
-
-    /// <summary>
-    /// Writes to a temporary file next to the target, forces it out of the write cache, checks it reads back and
-    /// decodes, and only then replaces the target. A pulled USB stick or full disk leaves the old file intact.
-    /// </summary>
-    static void WriteVerified(string path, byte[] bytes)
-    {
-        string tmp = path + ".tmp";
-        try
-        {
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-            {
-                fs.Write(bytes);
-                fs.Flush(flushToDisk: true);
-            }
-            var check = File.ReadAllBytes(tmp);
-            if (!check.AsSpan().SequenceEqual(bytes)) throw new IOException("ไฟล์ที่อ่านกลับมาไม่ตรงกับที่เขียน");
-            MdCodec.DecodeFile(check);
-            File.Move(tmp, path, overwrite: true);
-        }
-        finally
-        {
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -1354,6 +1318,20 @@ public partial class MainWindow : Window
     void OnExport(object sender, RoutedEventArgs e)
     {
         string fmt = (string)((MenuItem)sender).Tag;
+        if (fmt != "WAC")
+        {
+            long repeat = fmt == "PNG3" ? 3L : 1L;
+            long exportW = editor.Width * repeat, exportH = editor.Height * repeat;
+            long pixels = exportW * exportH;
+            if (pixels > ImageCodecs.MaxExportPixels)
+            {
+                Msg.Show(this,
+                    $"ลายใหญ่เกินกว่าจะส่งออกเป็นรูปภาพ ({exportW:N0}×{exportH:N0} = {pixels:N0} พิกเซล)\n" +
+                    $"รองรับสูงสุด {ImageCodecs.MaxExportPixels:N0} พิกเซล",
+                    "ส่งออกไม่สำเร็จ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+        }
         string baseName = Path.GetFileNameWithoutExtension(editor.Doc.Settings.PatternName);
         var (filter, name) = fmt switch
         {
@@ -1374,37 +1352,18 @@ public partial class MainWindow : Window
             {
                 "BMP24" => ImageCodecs.EncodeBmp24(editor.D),
                 "BMP8" => ImageCodecs.EncodeBmp8(editor.D),
-                "PNG" => EncodePng(1),
-                "PNG3" => EncodePng(3),
+                "PNG" => ImageCodecs.EncodePng(editor.D, 1),
+                "PNG3" => ImageCodecs.EncodePng(editor.D, 3),
                 _ => ImageCodecs.EncodePcx(editor.D),
             };
             File.WriteAllBytes(dlg.FileName, bytes);
             Say($"ส่งออก {Path.GetFileName(dlg.FileName)} แล้ว ({bytes.Length:N0} bytes)");
             ShowToast($"ส่งออก {Path.GetFileName(dlg.FileName)} แล้ว");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or MdFormatException or OverflowException or OutOfMemoryException)
         {
             Msg.Show(this, $"ส่งออกไม่สำเร็จ:\n\n{ex.Message}", "NtcWT", MessageBoxButton.OK, MessageBoxImage.Error);
         }
-    }
-
-    byte[] EncodePng(int repeat)
-    {
-        var d = editor.D;
-        int w = d.Width * repeat, h = d.Height * repeat;
-        var px = new int[w * h];
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                var (r, g, b) = Palette.Rgb(d.Cells[(y % d.Height) * d.Width + x % d.Width]);
-                px[y * w + x] = unchecked((int)0xFF000000) | (r << 16) | (g << 8) | b;
-            }
-        var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, w * 4);
-        var enc = new PngBitmapEncoder();
-        enc.Frames.Add(BitmapFrame.Create(bmp));
-        using var ms = new MemoryStream();
-        enc.Save(ms);
-        return ms.ToArray();
     }
 
     void OnNew(object? sender, RoutedEventArgs? e)
@@ -1618,8 +1577,8 @@ public partial class MainWindow : Window
         var dlg = new MachineWindow(editor) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
+            // MachineWindow already applied the edit through editor.ChangeSettings (which notified Changed).
             compiled = null;
-            editor.NotifyChanged();
             canvas.CenterView();
             Refresh();
         }
@@ -1630,8 +1589,8 @@ public partial class MainWindow : Window
         var dlg = new FeederWindow(editor) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
+            // FeederWindow already applied the edit through editor.ChangeSettings (which notified Changed).
             compiled = null;
-            editor.NotifyChanged();
             Refresh();
         }
     }

@@ -25,12 +25,28 @@ public sealed class SessionTab
     /// </summary>
     [JsonIgnore] public PatternSnapshot? Content { get; set; }
 
+    /// <summary>
+    /// Saving: true when the tab's content file on disk already matches <see cref="Version"/> so the caller skipped
+    /// cloning a fresh <see cref="PatternSnapshot"/>.
+    /// </summary>
+    [JsonIgnore] public bool KeepExistingContent { get; set; }
+
     /// <summary>Saving: changes counter of the tab — when it equals the last saved one the content file isn't rewritten.</summary>
     [JsonIgnore] public long Version { get; set; }
 }
 
 /// <summary>A session left by a copy of the program that is no longer running (closed, crashed or power cut).</summary>
 public sealed record SavedSession(string Folder, DateTime SavedAt, int Active, IReadOnlyList<SessionTab> Tabs);
+
+public sealed record RestoredTab(Editor.DocumentState State, SessionTab Info);
+
+public sealed record RestoredSessionData(
+    IReadOnlyList<RestoredTab> Tabs,
+    int ActiveIndex,
+    int UnsavedCount,
+    int MissingCount,
+    IReadOnlyList<SavedSession> SourceSessions,
+    IReadOnlyList<(PatternSnapshot Snapshot, string File)> LegacyBackups);
 
 /// <summary>
 /// Keeps every open tab — unsaved work included — on disk, so closing the program, a crash or a power cut never loses
@@ -51,6 +67,7 @@ public sealed class SessionStore
     readonly string root;
     readonly Func<int, bool> isRunning;
     readonly Dictionary<string, long> writtenVersions = [];
+    readonly object gate = new();
 
     public SessionStore(string rootFolder, int processId, Func<int, bool> isRunning)
     {
@@ -63,51 +80,56 @@ public sealed class SessionStore
 
     sealed record ManifestData(int Version, DateTime SavedAt, int Active, List<SessionTab> Tabs);
 
+    /// <summary>True when <paramref name="version"/> of tab <paramref name="id"/> is already on disk.</summary>
+    public bool HasWrittenContent(string id, long version)
+    {
+        lock (gate)
+            return writtenVersions.TryGetValue(id, out long v) && v == version && File.Exists(ContentFile(id));
+    }
+
     /// <summary>
     /// Writes the session: the content of tabs that changed since the last write, then the list of tabs.
     /// Returns false if the disk refused (the previous copy on disk is then still whole).
+    /// Safe to call from a background thread (serialized internally).
     /// </summary>
     public bool Save(IReadOnlyList<SessionTab> tabs, int active)
     {
-        try
+        lock (gate)
         {
-            Directory.CreateDirectory(OwnFolder);
-            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Manifest };
-            foreach (var tab in tabs)
+            try
             {
-                tab.HasContent = tab.Content != null;
-                if (tab.Content == null) continue;
-                string file = ContentFile(tab.Id);
-                keep.Add(Path.GetFileName(file));
-                if (writtenVersions.TryGetValue(tab.Id, out long v) && v == tab.Version && File.Exists(file)) continue;
-                WriteDurably(file, tab.Content.ToJson());
-                writtenVersions[tab.Id] = tab.Version;
+                Directory.CreateDirectory(OwnFolder);
+                var keep = new HashSet<string>(PathComparer.Instance) { Manifest };
+                foreach (var tab in tabs)
+                {
+                    bool wantsContent = tab.Content != null || tab.KeepExistingContent;
+                    tab.HasContent = wantsContent;
+                    if (!wantsContent) continue;
+                    string file = ContentFile(tab.Id);
+                    keep.Add(Path.GetFileName(file));
+                    if (writtenVersions.TryGetValue(tab.Id, out long v) && v == tab.Version && File.Exists(file)) continue;
+                    if (tab.Content == null)
+                    {
+                        tab.HasContent = false;
+                        continue;
+                    }
+                    SafeFile.WriteDurably(file, tab.Content.ToJson());
+                    writtenVersions[tab.Id] = tab.Version;
+                }
+                SafeFile.WriteDurably(Path.Combine(OwnFolder, Manifest),
+                    JsonSerializer.Serialize(new ManifestData(1, DateTime.Now, active, [.. tabs])));
+                // Content of closed tabs or tabs that are saved to their file now
+                foreach (var f in Directory.EnumerateFiles(OwnFolder))
+                    if (!keep.Contains(Path.GetFileName(f))) TryDelete(f);
+                foreach (var id in writtenVersions.Keys.Where(id => !tabs.Any(t => t.Id == id && (t.Content != null || t.KeepExistingContent))).ToList())
+                    writtenVersions.Remove(id);
+                return true;
             }
-            WriteDurably(Path.Combine(OwnFolder, Manifest),
-                JsonSerializer.Serialize(new ManifestData(1, DateTime.Now, active, [.. tabs])));
-            // Content of closed tabs or tabs that are saved to their file now
-            foreach (var f in Directory.EnumerateFiles(OwnFolder))
-                if (!keep.Contains(Path.GetFileName(f))) TryDelete(f);
-            foreach (var id in writtenVersions.Keys.Where(id => !tabs.Any(t => t.Id == id && t.Content != null)).ToList())
-                writtenVersions.Remove(id);
-            return true;
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     string ContentFile(string id) => Path.Combine(OwnFolder, $"tab-{id}.json");
-
-    static void WriteDurably(string path, string text)
-    {
-        string tmp = path + ".tmp";
-        var bytes = System.Text.Encoding.UTF8.GetBytes(text);
-        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-        {
-            fs.Write(bytes);
-            fs.Flush(flushToDisk: true);
-        }
-        File.Move(tmp, path, overwrite: true);
-    }
 
     /// <summary>
     /// Sessions of copies that are no longer running, newest first, with each tab's kept content loaded.
@@ -119,7 +141,7 @@ public sealed class SessionStore
         if (!Directory.Exists(root)) return found;
         foreach (var dir in Directory.EnumerateDirectories(root, Prefix + "*"))
         {
-            if (string.Equals(dir, OwnFolder, StringComparison.OrdinalIgnoreCase)) continue;
+            if (PathComparer.Equals(dir, OwnFolder)) continue;
             if (int.TryParse(Path.GetFileName(dir)[Prefix.Length..], out int pid) && isRunning(pid)) continue;
             try
             {
@@ -136,7 +158,8 @@ public sealed class SessionStore
                             snap.ToDocument(); // validates
                             t.Content = snap;
                         }
-                        catch (Exception e) when (e is IOException or JsonException or MdFormatException) { continue; }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
+                                                      or MdFormatException or ArgumentException or OverflowException) { continue; }
                     }
                     else if (t.FilePath == null) continue; // nothing to reopen
                     tabs.Add(t);
@@ -146,6 +169,62 @@ public sealed class SessionStore
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         }
         return found.OrderByDescending(s => s.SavedAt).ToList();
+    }
+
+    /// <summary>
+    /// Loads every orphaned session (and optional legacy autosaves) into document states ready to open.
+    /// Damaged or missing files on disk are skipped and counted in <see cref="RestoredSessionData.MissingCount"/>
+    /// so one bad file can never prevent other tabs from restoring.
+    /// </summary>
+    public RestoredSessionData RestoreOrphans(AutoSaveStore? legacyStore = null)
+    {
+        var sessions = FindOrphans();
+        var legacy = legacyStore?.FindOrphans() ?? [];
+        var restored = new List<RestoredTab>();
+        var seenFiles = new HashSet<string>(PathComparer.Instance);
+        int missing = 0, unsaved = 0, activeIndex = 0;
+
+        foreach (var session in sessions)
+        {
+            for (int i = 0; i < session.Tabs.Count; i++)
+            {
+                var t = session.Tabs[i];
+                try
+                {
+                    Editor.DocumentState state;
+                    if (t.Content != null)
+                    {
+                        state = Editor.NewDocument(t.Content.ToDocument(), t.FilePath, t.Dirty, t.HeaderNameExplicit);
+                        if (t.Dirty) unsaved++;
+                    }
+                    else if (t.FilePath != null && File.Exists(t.FilePath))
+                    {
+                        if (!seenFiles.Add(Path.GetFullPath(t.FilePath))) continue;
+                        state = Editor.NewDocument(PatternFile.Open(File.ReadAllBytes(t.FilePath)), t.FilePath);
+                    }
+                    else { missing++; continue; }
+                    if (session == sessions[0] && i == session.Active) activeIndex = restored.Count;
+                    restored.Add(new RestoredTab(state, t));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or MdFormatException or ArgumentException
+                                              or OverflowException or IndexOutOfRangeException or NotSupportedException)
+                {
+                    missing++;
+                }
+            }
+        }
+        foreach (var (backup, _) in legacy)
+        {
+            try
+            {
+                restored.Add(new RestoredTab(
+                    Editor.NewDocument(backup.ToDocument(), null, dirty: true, headerNameExplicit: backup.OriginalFilePath != null),
+                    new SessionTab()));
+                unsaved++;
+            }
+            catch (Exception e) when (e is MdFormatException or ArgumentException or OverflowException) { missing++; }
+        }
+        return new RestoredSessionData(restored, activeIndex, unsaved, missing, sessions, legacy);
     }
 
     /// <summary>Removes a restored session (call after this copy has saved its own session with the same work).</summary>

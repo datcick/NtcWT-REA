@@ -31,7 +31,8 @@ public sealed class PatternSnapshot
 
     public PatternDocument ToDocument()
     {
-        if (Width <= 0 || Height <= 0 || Cells.Length != Width * Height)
+        long expected = (long)Width * Height;
+        if (Width <= 0 || Height <= 0 || Width > MdCodec.MaxWidth || Height > MdCodec.MaxHeight || Cells.Length != expected)
             throw new MdFormatException($"Autosave data is damaged ({Width}×{Height}, {Cells.Length} cells)");
         return new PatternDocument { Design = new Design(Width, Height, (byte[])Cells.Clone()), Settings = Settings.Clone(), RawRows = RawRows };
     }

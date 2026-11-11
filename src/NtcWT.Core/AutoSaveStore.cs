@@ -41,9 +41,7 @@ public sealed class AutoSaveStore
         {
             Directory.CreateDirectory(dir);
             // Temp file + move: a crash in the middle of writing must not destroy the previous good backup.
-            string tmp = OwnFile + ".tmp";
-            File.WriteAllText(tmp, PatternSnapshot.From(doc, originalFilePath).ToJson());
-            File.Move(tmp, OwnFile, overwrite: true);
+            SafeFile.WriteDurably(OwnFile, PatternSnapshot.From(doc, originalFilePath).ToJson());
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -65,7 +63,7 @@ public sealed class AutoSaveStore
         if (!Directory.Exists(dir)) return found;
         foreach (var file in Directory.EnumerateFiles(dir, "autosave*.json"))
         {
-            if (string.Equals(file, OwnFile, StringComparison.OrdinalIgnoreCase) || OwnerRunning(file)) continue;
+            if (PathComparer.Equals(file, OwnFile) || OwnerRunning(file)) continue;
             try
             {
                 var snapshot = PatternSnapshot.FromJson(File.ReadAllText(file));
@@ -73,7 +71,7 @@ public sealed class AutoSaveStore
                 found.Add((snapshot, file));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // locked: offered next start
-            catch (Exception e) when (e is System.Text.Json.JsonException or MdFormatException) { TryDelete(file); }
+            catch (Exception e) when (e is System.Text.Json.JsonException or MdFormatException or ArgumentException or OverflowException) { TryDelete(file); }
         }
         return found.OrderByDescending(o => o.Snapshot.SavedAt).ToList();
     }

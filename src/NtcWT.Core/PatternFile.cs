@@ -26,9 +26,9 @@ public static class PatternFile
         var raster = MdCodec.DecodeFile(bytes);
         var settings = raster.Settings ?? MdCodec.ParseHeaderSettings(raster.Header);
 
-        var logical = MdCodec.LoadLogicalDesign(raster);
         try
         {
+            var logical = MdCodec.LoadLogicalDesign(raster);
             var again = MdCodec.Compile(logical, settings);
             if (again.Width == raster.Width && again.Cells.AsSpan().SequenceEqual(raster.Cells))
                 return new PatternDocument { Design = logical, Settings = settings };
@@ -45,6 +45,25 @@ public static class PatternFile
     public static CompiledPattern Compile(PatternDocument doc) =>
         doc.RawRows ? CompileRawRows(doc.Design, doc.Settings) : MdCodec.Compile(doc.Design, doc.Settings);
 
+    /// <summary>True when <paramref name="fileName"/> fits the knitting machine's 8.3 ASCII limits (≤ 11 chars, non-space printable ASCII).</summary>
+    public static bool IsMachineFriendlyFileName(string fileName) =>
+        fileName.Length is > 0 and <= 11 && fileName.All(c => c is > ' ' and <= '~');
+
+    /// <summary>
+    /// Compiles <paramref name="doc"/> for <paramref name="path"/> (applying <paramref name="headerName"/> and today's
+    /// date when edited or new) and writes it via <see cref="SafeFile.WriteVerified"/>.
+    /// </summary>
+    public static CompiledPattern SaveToFile(PatternDocument doc, string path, string headerName, bool dirty)
+    {
+        var s = doc.Settings.Clone();
+        s.WacFormat = path.EndsWith(".wac", StringComparison.OrdinalIgnoreCase);
+        s.PatternName = headerName;
+        if (s.NeedsDateStamp(dirty)) s.StampToday();
+        var result = Compile(new PatternDocument { Design = doc.Design, Settings = s, RawRows = doc.RawRows });
+        SafeFile.WriteVerified(path, result.FileBytes);
+        return result;
+    }
+
     /// <summary>
     /// True when compiling turns some colour codes into MISS: only a Mode 1 logical design does that.
     /// Raw machine rows are written exactly as drawn, whatever their mode.
@@ -58,10 +77,13 @@ public static class PatternFile
     /// <summary>Writes storage rows as drawn (mirrored back), keeping the opened file's header fields.</summary>
     static CompiledPattern CompileRawRows(Design d, MdSettings settings)
     {
+        if (d.Width <= 0 || d.Height <= 0 || d.Width > MdCodec.MaxWidth || d.Height > MdCodec.MaxHeight)
+            throw new MdFormatException($"Storage size {d.Width}×{d.Height} exceeds the {MdCodec.MaxWidth}×{MdCodec.MaxHeight} limit");
         int mode = settings.Mode == 0 ? 1 : settings.Mode;
         int feeders = Math.Max(1, settings.FeederCount);
         int storageWidth = MdCodec.CalcStorageWidth(d.Width);
-        if (d.Height > 65536) throw new MdFormatException($"Storage height {d.Height} exceeds the 16-bit header limit");
+        if (storageWidth > MdCodec.MaxWidth)
+            throw new MdFormatException($"Storage width {storageWidth} exceeds the {MdCodec.MaxWidth}-stitch limit");
 
         var cells = new byte[storageWidth * d.Height];
         Array.Fill(cells, Palette.Miss);

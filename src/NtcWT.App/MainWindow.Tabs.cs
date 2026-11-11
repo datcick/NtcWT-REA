@@ -34,6 +34,7 @@ public partial class MainWindow
     int activeTab;
     bool switchingTab, sessionStructureChanged = true;
     DispatcherTimer? sessionTimer;
+    Task<bool>? sessionSaveTask;
 
     DocTab ActiveDoc => tabs[activeTab];
 
@@ -54,7 +55,8 @@ public partial class MainWindow
         sessionTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(SessionSeconds) };
         sessionTimer.Tick += (_, _) =>
         {
-            if (sessionStructureChanged || tabs.Any(t => t.Version != t.SavedVersion)) SaveSession();
+            if (sessionSaveTask is { IsCompleted: false }) return;
+            if (sessionStructureChanged || tabs.Any(t => t.Version != t.SavedVersion)) StartSessionSave();
         };
         sessionTimer.Start();
     }
@@ -171,7 +173,7 @@ public partial class MainWindow
         string full = Path.GetFullPath(path);
         for (int i = 0; i < tabs.Count; i++)
         {
-            if (TabInfo(tabs[i]).Path is { } p && string.Equals(Path.GetFullPath(p), full, StringComparison.OrdinalIgnoreCase))
+            if (TabInfo(tabs[i]).Path is { } p && PathComparer.Equals(Path.GetFullPath(p), full))
             {
                 SwitchToTab(i);
                 return true;
@@ -253,10 +255,8 @@ public partial class MainWindow
 
     // ---- session on disk ----------------------------------------------------------------------
 
-    /// <summary>Writes all open tabs (content only for unsaved work). False if the disk refused.</summary>
-    bool SaveSession()
+    (List<SessionTab> Tabs, int Active, List<(DocTab Tab, long Version)> Versions) CaptureSessionSnapshot()
     {
-        if (ScreenshotPath != null) return true;
         RememberView(ActiveDoc);
         var list = new List<SessionTab>();
         var versions = new List<(DocTab Tab, long Version)>();
@@ -266,17 +266,57 @@ public partial class MainWindow
             // The untouched start-up sample isn't work: not kept (the next start shows the start page instead).
             if (t.Pristine && !dirty && path == null) continue;
             bool keepContent = dirty || path == null;
+            bool reuseExisting = keepContent && t.Version == t.SavedVersion && SessionStore.Default.HasWrittenContent(t.Id, t.Version);
             list.Add(new SessionTab
             {
                 Id = t.Id, FilePath = path, Dirty = dirty, HeaderNameExplicit = named,
                 CamX = t.CamX, CamY = t.CamY, Zoom = t.Zoom,
-                Content = keepContent ? PatternSnapshot.From(doc, path) : null, Version = t.Version,
+                Content = keepContent && !reuseExisting ? PatternSnapshot.From(doc, path) : null,
+                KeepExistingContent = reuseExisting,
+                Version = t.Version,
             });
             versions.Add((t, t.Version));
         }
         int active = Math.Max(0, list.FindIndex(x => x.Id == ActiveDoc.Id));
+        return (list, active, versions);
+    }
+
+    /// <summary>Snapshots on the UI thread, then serializes and flushes on a background thread so large patterns don't stall drawing.</summary>
+    void StartSessionSave()
+    {
+        if (ScreenshotPath != null) return;
+        var (list, active, versions) = CaptureSessionSnapshot();
+        bool structureWasChanged = sessionStructureChanged;
+        sessionStructureChanged = false;
+        var task = Task.Run(() => SessionStore.Default.Save(list, active));
+        sessionSaveTask = task;
+        _ = FinishSessionSaveAsync(task, versions, structureWasChanged);
+    }
+
+    async Task FinishSessionSaveAsync(Task<bool> task, List<(DocTab Tab, long Version)> versions, bool structureWasChanged)
+    {
+        bool ok = false;
+        try { ok = await task; } catch { }
+        if (ok)
+        {
+            foreach (var (t, v) in versions)
+                if (v > t.SavedVersion) t.SavedVersion = v;
+        }
+        else if (structureWasChanged)
+        {
+            sessionStructureChanged = true;
+        }
+    }
+
+    /// <summary>Writes all open tabs synchronously (used on close, crash backup, restore, and save/close-tab). False if the disk refused.</summary>
+    bool SaveSession()
+    {
+        if (ScreenshotPath != null) return true;
+        try { sessionSaveTask?.GetAwaiter().GetResult(); } catch { }
+        var (list, active, versions) = CaptureSessionSnapshot();
         if (!SessionStore.Default.Save(list, active)) return false;
-        foreach (var (t, v) in versions) t.SavedVersion = v;
+        foreach (var (t, v) in versions)
+            if (v > t.SavedVersion) t.SavedVersion = v;
         sessionStructureChanged = false;
         return true;
     }
@@ -287,71 +327,33 @@ public partial class MainWindow
     /// </summary>
     bool RestoreSession()
     {
-        var sessions = SessionStore.Default.FindOrphans();
-        // The previous version kept a single backup per window; bring those in as unsaved tabs too.
-        var legacy = AutoSaveStore.Default.FindOrphans();
-        var restored = new List<(Editor.DocumentState State, SessionTab Info)>();
-        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        int missing = 0, unsaved = 0, activeIndex = 0;
-
-        foreach (var session in sessions)
+        var data = SessionStore.Default.RestoreOrphans(AutoSaveStore.Default);
+        if (data.Tabs.Count == 0)
         {
-            for (int i = 0; i < session.Tabs.Count; i++)
-            {
-                var t = session.Tabs[i];
-                try
-                {
-                    Editor.DocumentState state;
-                    if (t.Content != null)
-                    {
-                        state = Editor.NewDocument(t.Content.ToDocument(), t.FilePath, t.Dirty, t.HeaderNameExplicit);
-                        if (t.Dirty) unsaved++;
-                    }
-                    else if (t.FilePath != null && File.Exists(t.FilePath))
-                    {
-                        if (!seenFiles.Add(Path.GetFullPath(t.FilePath))) continue; // open in two sessions: once is enough
-                        state = Editor.NewDocument(PatternFile.Open(File.ReadAllBytes(t.FilePath)), t.FilePath);
-                    }
-                    else { missing++; continue; }
-                    if (session == sessions[0] && i == session.Active) activeIndex = restored.Count;
-                    restored.Add((state, t));
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or MdFormatException or ArgumentException) { missing++; }
-            }
-        }
-        foreach (var (backup, _) in legacy)
-        {
-            restored.Add((Editor.NewDocument(backup.ToDocument(), null, dirty: true, headerNameExplicit: backup.OriginalFilePath != null),
-                new SessionTab()));
-            unsaved++;
-        }
-
-        if (restored.Count == 0)
-        {
-            foreach (var s in sessions) SessionStore.Default.Discard(s);
+            foreach (var s in data.SourceSessions) SessionStore.Default.Discard(s);
             return false;
         }
 
         // First restored document goes on the board (in place of the editor's built-in blank), the rest wait in tabs.
         tabs.Clear();
         switchingTab = true;
-        editor.SwitchTo(restored[0].State);
+        editor.SwitchTo(data.Tabs[0].State);
         switchingTab = false;
-        foreach (var (state, info) in restored)
-            tabs.Add(new DocTab { Stored = tabs.Count == 0 ? null : state, CamX = info.CamX, CamY = info.CamY, Zoom = info.Zoom });
+        foreach (var item in data.Tabs)
+            tabs.Add(new DocTab { Stored = tabs.Count == 0 ? null : item.State, CamX = item.Info.CamX, CamY = item.Info.CamY, Zoom = item.Info.Zoom });
         activeTab = 0;
-        if (activeIndex != 0) SwitchToTab(activeIndex);
+        if (data.ActiveIndex != 0) SwitchToTab(data.ActiveIndex);
 
         // Only drop the old copies once this window's own session holds the same work.
         if (SaveSession())
         {
-            foreach (var s in sessions) SessionStore.Default.Discard(s);
-            foreach (var (_, file) in legacy) AutoSaveStore.Default.Discard(file);
+            foreach (var s in data.SourceSessions) SessionStore.Default.Discard(s);
+            foreach (var (_, file) in data.LegacyBackups) AutoSaveStore.Default.Discard(file);
         }
         BuildTabStrip();
-        restoreNote = $"เปิดงานล่าสุดคืนมา {restored.Count} แท็บ" +
-                      (unsaved > 0 ? $" (ยังไม่ได้บันทึก {unsaved} แท็บ — งานไม่หาย กด Ctrl+S เมื่อพร้อม)" : "") +
-                      (missing > 0 ? $" • หาไฟล์ไม่เจอ {missing} ไฟล์ (ถูกย้าย/ลบ หรืออยู่บน USB ที่ไม่ได้เสียบ)" : "");
+        restoreNote = $"เปิดงานล่าสุดคืนมา {data.Tabs.Count} แท็บ" +
+                      (data.UnsavedCount > 0 ? $" (ยังไม่ได้บันทึก {data.UnsavedCount} แท็บ — งานไม่หาย กด Ctrl+S เมื่อพร้อม)" : "") +
+                      (data.MissingCount > 0 ? $" • หาไฟล์ไม่เจอ {data.MissingCount} ไฟล์ (ถูกย้าย/ลบ หรืออยู่บน USB ที่ไม่ได้เสียบ)" : "");
         return true;
     }
 

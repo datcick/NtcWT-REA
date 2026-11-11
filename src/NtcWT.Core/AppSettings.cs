@@ -1,15 +1,12 @@
-using System.IO;
 using System.Text.Json;
 
-namespace NtcWT.App;
+namespace NtcWT.Core;
 
 public sealed class AppSettings
 {
     public List<string> RecentFiles { get; set; } = [];
     public string? LastOpenFolder { get; set; }
     public string? LastImageFolder { get; set; }
-    public bool AutoSaveEnabled { get; set; } = true;
-    public int AutoSaveIntervalSeconds { get; set; } = 60;
     public bool ShowRulers { get; set; } = true;
 
     // Window and panel layout, restored on the next start
@@ -22,20 +19,22 @@ public sealed class AppSettings
     /// <summary>Right-hand panel name → expanded.</summary>
     public Dictionary<string, bool> Panels { get; set; } = [];
 
-    static readonly string SettingsDir = Path.Combine(
+    static readonly string DefaultDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NtcWT");
-    static readonly string SettingsFile = Path.Combine(SettingsDir, "settings.json");
+    static readonly string DefaultFile = Path.Combine(DefaultDir, "settings.json");
 
     static AppSettings? instance;
     public static AppSettings Current => instance ??= Load();
 
-    public static AppSettings Load()
+    public static AppSettings Load() => Load(DefaultFile);
+
+    public static AppSettings Load(string file)
     {
         try
         {
-            if (File.Exists(SettingsFile))
+            if (File.Exists(file))
             {
-                string json = File.ReadAllText(SettingsFile);
+                string json = File.ReadAllText(file);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json);
                 if (loaded != null) return loaded;
             }
@@ -44,33 +43,33 @@ public sealed class AppSettings
         return new AppSettings();
     }
 
-    public void Save()
+    public void Save() => Save(DefaultFile);
+
+    public void Save(string file)
     {
         try
         {
-            Directory.CreateDirectory(SettingsDir);
+            string? dir = Path.GetDirectoryName(file);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
-            // Temp file + move, like the autosave: a crash mid-write must not leave a cut-off settings file.
-            string tmp = SettingsFile + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, SettingsFile, overwrite: true);
+            SafeFile.WriteDurably(file, json);
         }
         catch { }
     }
 
-    public void AddRecentFile(string path)
+    public void AddRecentFile(string path, string? settingsFile = null)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
         string full = Path.GetFullPath(path);
-        RecentFiles.RemoveAll(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase));
+        RecentFiles.RemoveAll(p => PathComparer.Equals(p, full));
         RecentFiles.Insert(0, full);
         if (RecentFiles.Count > 10) RecentFiles.RemoveRange(10, RecentFiles.Count - 10);
-        Save();
+        Save(settingsFile ?? DefaultFile);
     }
 
-    public void ClearRecentFiles()
+    public void ClearRecentFiles(string? settingsFile = null)
     {
         RecentFiles.Clear();
-        Save();
+        Save(settingsFile ?? DefaultFile);
     }
 }

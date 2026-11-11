@@ -1,14 +1,16 @@
 # งานที่เหลือ — NtcWT Pattern Studio (Windows)
 
-อัปเดตล่าสุด: 2026-11-04 — จัดแผนเป็นระยะ; ระยะ 0 เหลือแค่ไฟล์ตัวอย่าง; ระยะ 2 ส่วนที่ไม่ต้องรอโรงงานเสร็จแล้ว; ระยะ 3 (พรีวิวตอนเปิดไฟล์) เสร็จ รอลองด้วยมือ
+อัปเดตล่าสุด: 2026-11-11 — ระยะ 0 ครบแล้ว (`NTC_REQUIRE_SAMPLES=1` 78 passed); แก้งานรีวิวครบ A1–A9 (รวม A8 Undo คืนสถานะบันทึกแล้ว + ปรับเวอร์ชัน 1.4.3 ใน `Directory.Build.props`), เตรียม Core ข้ามแพลตฟอร์ม L1/L2.1–L2.3 และตั้ง CI (`.github/workflows/ci.yml`) แล้ว — เป้าหมาย Linux: Debian x64 (Avalonia UI), กำลังเริ่ม L3 (`src/NtcWT.Desktop`) และรอผลรันจริงบน Linux/เครื่องทอจริง
 งานที่เสร็จแล้ว (บั๊ก 1–9, UX/UI 10 รายการ, แก้จากรีวิว UX) อยู่ท้ายไฟล์ — รายละเอียดใน [docs/HANDOFF.md](docs/HANDOFF.md) และ [CHANGELOG.md](CHANGELOG.md)
 
-ทำตามลำดับระยะ: ระยะ 0 ต้องเสร็จก่อนแก้โค้ดส่วนอื่น, ระยะ 1 เป็นความเสี่ยงใหญ่ที่สุดของโปรเจกต์ (ยังไม่เคยมีไฟล์จากโปรแกรมนี้เข้าเครื่องทอจริง)
+**2026-11-11:** งานแก้ไข (A1–A9) และแผน Linux (L0–L5, Debian x64 + Avalonia UI) อยู่ใน [docs/HANDOFF.md](docs/HANDOFF.md) §11 — A1–A9 + L1/L2.1–L2.3 (ส่วน Core + App Windows) เสร็จแล้ว ค้างเทสต์บน Linux จริงและทำ L3 (`src/NtcWT.Desktop`) ต่อ
+
+ทำตามลำดับระยะ: ระยะ 0 เสร็จแล้ว, ระยะ 1 เป็นความเสี่ยงใหญ่ที่สุดของโปรเจกต์ (ยังไม่เคยมีไฟล์จากโปรแกรมนี้เข้าเครื่องทอจริง)
 
 ## ระยะ 0 — เตรียมเครื่องพัฒนา (ทำก่อนแก้โค้ด)
 
-- [x] .NET 8 SDK — ติดตั้งแบบไม่ใช้ admin ที่ `%LOCALAPPDATA%\Microsoft\dotnet` (ไม่อยู่ใน PATH); Git ใช้ตัวที่มากับ GitHub Desktop — path อยู่ใน [docs/HANDOFF.md](docs/HANDOFF.md) §2
-- [ ] ก๊อปไฟล์ตัวอย่างมาไว้ที่ `PaiLung NtcWT\` (ห้ามแก้ไฟล์ในนั้น — ดู [docs/HANDOFF.md](docs/HANDOFF.md) §2) แล้วรันด้วย `NTC_REQUIRE_SAMPLES=1` ต้องได้ `0 failed, 0 skipped` — ตอนนี้ได้ 45 passed, 1 skipped (ไม่มีไฟล์ตัวอย่าง)
+- [x] .NET 8 SDK และ Git พร้อมใช้งาน (`dotnet` 8.0.x บน PATH, รายละเอียดใน [docs/HANDOFF.md](docs/HANDOFF.md) §2)
+- [x] ไฟล์ตัวอย่างอยู่ที่ `PaiLung NtcWT\` (อ่านอย่างเดียว — ดู [docs/HANDOFF.md](docs/HANDOFF.md) §2) และรัน `NTC_REQUIRE_SAMPLES=1` ผ่าน `77 passed, 0 failed, 0 skipped` (รวมทั้ง 10 ไฟล์ตัวอย่าง byte-for-byte)
 - [x] ให้ชุดทดสอบล้มเมื่อตั้ง `NTC_REQUIRE_SAMPLES=1` แต่หาไฟล์ตัวอย่างไม่เจอ
 - [x] แก้เทสต์ `StampToday` ที่ล้มบนเครื่องภาษาไทย (ปฏิทินพุทธ) — โค้ดถูกอยู่แล้ว
 - [x] แก้เอกสารที่ไม่ตรงกับโค้ด (CHANGELOG ข้อ 1/4, HANDOFF UX ข้อ 1, ที่ตั้งเครื่องมือบนเครื่องนี้)
@@ -116,8 +118,10 @@
 - [x] ย้าย `Editor` จาก App ไป Core (namespace `NtcWT.Core`) + เทสต์ 8 รายการ: undo/redo, เท/เททั้งผืน/ลวดลาย, รูปทรงทึบ+ลวดลาย, ขนาดแปรง N×N, วาดทะลุขอบ, ส่วนที่เลือก/คัดลอก/วาง, เปิดไฟล์ใหม่ล้าง undo, undo ค่าเครื่อง
 - [ ] แยก `MainWindow.xaml.cs` (~75 KB) และ `Dialogs.cs` เป็นไฟล์ตามหน้าที่ — ทำทีละส่วนเมื่อต้องเข้าไปแก้ ไม่รื้อทั้งหมดทีเดียว
 - [x] Undo ครอบคลุมการเปลี่ยนค่าเครื่อง (F2) และตาราง Feeder (F3) — `Editor.ChangeSettings` เก็บค่าเครื่องในขั้น undo ด้วย, F2 ที่เปลี่ยนขนาดด้วย = 1 ขั้น
-- [ ] GitHub Actions: build + รันเทสต์ทุกครั้งที่ push (ไม่มีไฟล์ตัวอย่างบน CI จึงตรวจได้เฉพาะเทสต์ที่ไม่ใช้ไฟล์จริง) และสร้าง `NtcWT.exe` เป็น artifact
-- [x] เลขเวอร์ชัน 1.1.0 (`<Version>` ใน `NtcWT.App.csproj`) แสดงที่ เกี่ยวกับ และหน้าแรก — **เพิ่มเลขทุกครั้งที่ส่ง exe ให้โรงงาน**
+- [x] GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)): matrix `windows-latest` + `ubuntu-latest` build Core + Tests และ job Windows build + publish `NtcWT.exe` เป็น artifact
+- [x] **(1.4.3, 2026-11-11)** งานรีวิว A1–A9 (รวม A8 Undo กลับจุดที่บันทึกแล้วล้างสถานะยังไม่บันทึก), แยก `SafeFile`/`AppSettings`/`CrashLog`/`RemovableDrives`/`SaveToFile`/`RestoreOrphans`/`EncodePng`/`PathComparer` เข้า Core (L1, L2.1–L2.3), ย้าย `<Version>1.4.3</Version>` ไป [Directory.Build.props](Directory.Build.props)
+- [ ] **(2026-11-11)** เริ่ม L3 (`src/NtcWT.Desktop` Avalonia สำหรับ Debian x64 + Windows) และตรวจผลรัน Linux CI (`ubuntu-latest`) ดู [docs/HANDOFF.md](docs/HANDOFF.md) §11
+- [x] เลขเวอร์ชัน (`<Version>` ใน [Directory.Build.props](Directory.Build.props)) แสดงที่ เกี่ยวกับ และหน้าแรก — **เพิ่มเลขทุกครั้งที่ส่งตัวติดตั้งให้โรงงาน**
 
 ## ไว้ทีหลัง
 

@@ -108,17 +108,13 @@ public sealed class PatternBrowser : DockPanel
     public void LoadDrives()
     {
         drives.Items.Clear();
-        foreach (var d in DriveInfo.GetDrives())
+        foreach (var d in SystemRemovableDrives.Instance.ListDrives())
         {
-            if (!d.IsReady) continue;
-            string label;
-            try { label = string.IsNullOrEmpty(d.VolumeLabel) ? "" : $" {d.VolumeLabel}"; } catch (IOException) { label = ""; }
-            bool usb = d.DriveType == DriveType.Removable;
             drives.Items.Add(new ListBoxItem
             {
-                Content = $"{(usb ? "🔌 USB" : "💽")} {d.Name}{label}",
-                Tag = d.RootDirectory.FullName,
-                FontWeight = usb ? FontWeights.Bold : FontWeights.Normal,
+                Content = $"{(d.IsRemovable ? "🔌 USB" : "💽")} {d.Label}",
+                Tag = d.RootPath,
+                FontWeight = d.IsRemovable ? FontWeights.Bold : FontWeights.Normal,
             });
         }
     }
@@ -258,7 +254,7 @@ public sealed class PatternBrowser : DockPanel
         try
         {
             var info = new FileInfo(path);
-            var key = (path.ToUpperInvariant(), info.Length, info.LastWriteTimeUtc, size);
+            var key = (PathComparer.Key(path), info.Length, info.LastWriteTimeUtc, size);
             lock (Cache) { if (Cache.TryGetValue(key, out var hit)) return hit; }
             var preview = info.Length > MaxPreviewBytes
                 ? new Preview(null, $"ไฟล์ใหญ่เกินกว่าจะแสดงภาพ ({info.Length:N0} bytes)", false)

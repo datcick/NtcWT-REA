@@ -42,11 +42,12 @@ public static class Validator
             r.Warnings.Add(new("WARN_SEAM_MISMATCH",
                 $"ความกว้างลาย ({d.Width}) หารจำนวนเข็ม ({s.Needles}) ไม่ลงตัว เหลือ {s.Needles % d.Width} เข็ม อาจเห็นรอยต่อ"));
 
-        int storageHeight = mode == 1 ? d.Height * feederCount : d.Height;
-        if (storageHeight > 65535)
-            r.Errors.Add(new("ERR_HEIGHT_OVERFLOW", $"จำนวนแถวในเครื่อง ({storageHeight}) เกินขีดจำกัด 65,535 แถว"));
+        long storageHeight = mode == 1 ? (long)d.Height * feederCount : d.Height;
+        if (storageHeight > MdCodec.MaxHeight)
+            r.Errors.Add(new("ERR_HEIGHT_OVERFLOW", $"จำนวนแถวในเครื่อง ({storageHeight:N0}) เกินขีดจำกัด {MdCodec.MaxHeight:N0} แถว"));
 
         bool invalidFound = false;
+        int widthForCoords = Math.Max(1, d.Width);
         for (int i = 0; i < d.Cells.Length; i++)
         {
             byte code = d.Cells[i];
@@ -54,7 +55,7 @@ public static class Validator
             {
                 if (!invalidFound)
                 {
-                    int ix = i % d.Width, iy = i / d.Width;
+                    int ix = i % widthForCoords, iy = i / widthForCoords;
                     r.Errors.Add(new("ERR_INVALID_PIXEL",
                         $"รหัสสีไม่ถูกต้อง ({code}) ที่ตำแหน่ง ({ix}, {iy}) ใช้ได้เฉพาะ 0..15", ix, iy));
                 }

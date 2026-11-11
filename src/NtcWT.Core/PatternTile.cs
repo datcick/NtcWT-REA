@@ -129,9 +129,7 @@ public sealed class PatternTileLibrary
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            string tmp = file + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new Stored(1, tiles), new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(tmp, file, overwrite: true);
+            SafeFile.WriteDurably(file, JsonSerializer.Serialize(new Stored(1, tiles), new JsonSerializerOptions { WriteIndented = true }));
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }

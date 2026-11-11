@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Threading;
+using NtcWT.Core;
 
 namespace NtcWT.App;
 
@@ -26,7 +27,7 @@ public partial class App : Application
         bool backedUp = (Current?.MainWindow as MainWindow)?.EmergencyBackup() == true;
         MessageBox.Show(
             $"เกิดข้อผิดพลาด:\n\n{e.Exception.Message}" +
-            (backedUp ? "\n\nสำรองงานที่ยังไม่ได้บันทึกไว้แล้ว — ถ้าโปรแกรมปิดไปเอง จะถามกู้งานเมื่อเปิดใหม่" : "") +
+            (backedUp ? "\n\nสำรองงานที่ยังไม่ได้บันทึกไว้แล้ว — งานจะกลับมาเป็นแท็บเองเมื่อเปิดโปรแกรมใหม่" : "") +
             (log != null ? $"\n\nรายละเอียดสำหรับแจ้งผู้พัฒนา: {log}" : ""),
             "NtcWT", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;

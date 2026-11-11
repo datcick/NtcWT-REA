@@ -152,6 +152,87 @@ Test("BMP8 / PCX round-trip keeps every code", () =>
     Check(bmp[0] == 'B' && bmp[28] == 8, "BMP8 header");
 });
 
+Test("EncodePng produces valid 24-bit PNG (1x and 3x repeat) with exact RGB scanlines", () =>
+{
+    var d = new Design(2, 2, [1, 2, 3, 9]);
+    byte[] png = ImageCodecs.EncodePng(d, repeat: 3);
+    Same([0x89, (byte)'P', (byte)'N', (byte)'G', 0x0d, 0x0a, 0x1a, 0x0a], png[..8], "PNG signature");
+    int pos = 8;
+    byte[]? ihdr = null;
+    using var idat = new MemoryStream();
+    bool sawIend = false;
+    while (pos < png.Length)
+    {
+        int len = (png[pos] << 24) | (png[pos + 1] << 16) | (png[pos + 2] << 8) | png[pos + 3];
+        string type = System.Text.Encoding.ASCII.GetString(png, pos + 4, 4);
+        byte[] data = png[(pos + 8)..(pos + 8 + len)];
+        uint crc = (uint)((png[pos + 8 + len] << 24) | (png[pos + 9 + len] << 16) | (png[pos + 10 + len] << 8) | png[pos + 11 + len]);
+        uint expectCrc = 0xffffffffu;
+        foreach (byte b in png[(pos + 4)..(pos + 8 + len)])
+        {
+            expectCrc ^= b;
+            for (int k = 0; k < 8; k++) expectCrc = (expectCrc & 1) != 0 ? (expectCrc >> 1) ^ 0xedb88320u : expectCrc >> 1;
+        }
+        Check(crc == ~expectCrc, $"CRC mismatch on {type}");
+        if (type == "IHDR") ihdr = data;
+        else if (type == "IDAT") idat.Write(data);
+        else if (type == "IEND") sawIend = true;
+        pos += 12 + len;
+    }
+    Check(ihdr != null && sawIend, "IHDR and IEND present");
+    int w = (ihdr![0] << 24) | (ihdr[1] << 16) | (ihdr[2] << 8) | ihdr[3];
+    int h = (ihdr[4] << 24) | (ihdr[5] << 16) | (ihdr[6] << 8) | ihdr[7];
+    Check(w == 6 && h == 6 && ihdr[8] == 8 && ihdr[9] == 2, $"IHDR {w}x{h}");
+    idat.Position = 0;
+    using var z = new System.IO.Compression.ZLibStream(idat, System.IO.Compression.CompressionMode.Decompress);
+    using var raw = new MemoryStream();
+    z.CopyTo(raw);
+    byte[] pixels = raw.ToArray();
+    Check(pixels.Length == 6 * (1 + 6 * 3), $"scanline bytes {pixels.Length}");
+    var (r3, g3, b3) = Palette.Rgb(3);
+    // Row 3 (second repeat of y=1), col 2 (x=0 of second repeat): code 3
+    int off = 3 * (1 + 6 * 3) + 1 + 2 * 3;
+    Check(pixels[off] == r3 && pixels[off + 1] == g3 && pixels[off + 2] == b3, "tiled pixel (2,3)");
+});
+
+Test("ImageCodecs rejects huge export/resize buffers cleanly instead of overflowing int", () =>
+{
+    var huge = new Design(16384, 65535, []);
+    foreach (var act in new Action[]
+    {
+        () => ImageCodecs.EncodePng(huge, 1),
+        () => ImageCodecs.EncodeBmp24(huge),
+        () => ImageCodecs.EncodeBmp8(huge),
+        () => ImageCodecs.EncodePcx(huge),
+        () => ImageCodecs.ResizeBgra(1, 1, [0, 0, 0, 255], 16384, 65535, false),
+        () => ImageCodecs.FromBgra(16384, 65535, []),
+    })
+    {
+        Exception? caught = null;
+        try { act(); } catch (Exception e) { caught = e; }
+        Check(caught is MdFormatException, $"expected MdFormatException, got {caught?.GetType().Name}: {caught?.Message}");
+    }
+    // 3x3 PNG on a pattern within 1x limit that exceeds MaxExportPixels when tripled
+    var bigFor3x = new Design(10000, 3000, []); // 30M * 9 = 270M > 200M
+    Exception? png3 = null;
+    try { ImageCodecs.EncodePng(bigFor3x, 3); } catch (Exception e) { png3 = e; }
+    Check(png3 is MdFormatException, $"PNG 3x3 huge: {png3?.GetType().Name}");
+});
+
+Test("Validator and Compile share the same MaxWidth/MaxHeight limits (65535)", () =>
+{
+    var s = new MdSettings { Mode = 2, FeederCount = 1 };
+    var ok = new Design(1, MdCodec.MaxHeight, new byte[MdCodec.MaxHeight]);
+    Array.Fill(ok.Cells, (byte)1);
+    Check(!Validator.Validate(ok, s).Errors.Any(e => e.Code == "ERR_HEIGHT_OVERFLOW"), "65535 fits");
+
+    var tooTall = new Design(1, MdCodec.MaxHeight + 1, new byte[MdCodec.MaxHeight + 1]);
+    Check(Validator.Validate(tooTall, s).Errors.Any(e => e.Code == "ERR_HEIGHT_OVERFLOW"), "Validator rejects 65536");
+    bool compileThrew = false;
+    try { MdCodec.Compile(tooTall, s); } catch (MdFormatException) { compileThrew = true; }
+    Check(compileThrew, "Compile rejects 65536 too");
+});
+
 Test("Header names are ASCII, upper case and fit 11 bytes with the extension", () =>
 {
     Check(MdSettings.ToHeaderName("ลายดอกไม้.md") == "PATTERN.MD", MdSettings.ToHeaderName("ลายดอกไม้.md"));
@@ -665,6 +746,17 @@ Test("Session: unchanged content isn't rewritten, saved/closed tabs leave no con
         s.Save([tab], 0);
         Check(!File.Exists(file), "content removed once the tab is saved");
 
+        // KeepExistingContent preserves on-disk content without re-cloning a snapshot when version is unchanged
+        var big = new SessionTab { Id = "keepme", Dirty = true, Content = PatternSnapshot.From(doc, null), Version = 3 };
+        s.Save([big], 0);
+        string keepFile = Path.Combine(s.OwnFolder, $"tab-{big.Id}.json");
+        var keepTime = File.GetLastWriteTimeUtc(keepFile);
+        Check(s.HasWrittenContent(big.Id, 3), "HasWrittenContent matches version 3");
+        Thread.Sleep(30);
+        var reuse = new SessionTab { Id = big.Id, Dirty = true, KeepExistingContent = true, Version = 3 };
+        Check(s.Save([reuse], 0) && File.Exists(keepFile) && File.GetLastWriteTimeUtc(keepFile) == keepTime,
+            "KeepExistingContent keeps tab file intact without rewriting");
+
         var other = new SessionTab { Dirty = true, Content = PatternSnapshot.From(doc, null), Version = 1 };
         s.Save([tab, other], 1);
         File.WriteAllText(Path.Combine(s.OwnFolder, $"tab-{other.Id}.json"), "{ broken");
@@ -689,12 +781,72 @@ Test("Damaged .MD headers are rejected as format errors (oversized size, width p
     huge[0x34] = 0xff; huge[0x35] = 0xff; huge[0x36] = 0xff; huge[0x37] = 0xff; // 65535 × 65536 cells
     var wide = (byte[])good.Clone();
     wide[0x1b2] = 0x2c; wide[0x1b3] = 0x01; // logical width 300 > stored row 256
-    foreach (var (bad, what) in new[] { (huge, "oversized"), (wide, "width past row") })
+    var hugeLogical = (byte[])good.Clone();
+    hugeLogical[0x1b2] = 0xff; hugeLogical[0x1b3] = 0xff; // logical 65535 × 65535 (int overflow in Design.Blank)
+    hugeLogical[0x1b4] = 0xff; hugeLogical[0x1b5] = 0xff;
+    var hugeCField = (byte[])good.Clone();
+    for (int f = 0; f < MdSettings.MaxFeeders; f++) Array.Clear(hugeCField, 0x40 + f * 8, 8);
+    System.Text.Encoding.ASCII.GetBytes("  1000000C  ").CopyTo(hugeCField, 0x26); // overflows lh * fCnt / Compile height
+    foreach (var (bad, what) in new[] { (huge, "oversized"), (wide, "width past row"), (hugeLogical, "logical 65535x65535"), (hugeCField, "huge C-field") })
     {
         Exception? caught = null;
         try { PatternFile.Open(bad); } catch (Exception e) { caught = e; }
         Check(caught is null or MdFormatException, $"{what}: {caught?.GetType().Name}: {caught?.Message}");
     }
+});
+
+Test("Seeded fuzzing of .MD bytes never leaks unexpected exceptions across Open/Thumbnail/Validate/Compile", () =>
+{
+    var s1 = new MdSettings { Mode = 1, FeederCount = 3, Needles = 1872, Gauge = 24 };
+    MachinePreset.All[0].ApplyTo(s1);
+    var s2 = new MdSettings { Mode = 2, FeederCount = 2, Needles = 1656, Gauge = 20 };
+    var s3 = new MdSettings { Mode = 3, FeederCount = 1, Needles = 1920, Gauge = 20, SlvEnabled = true, SlvValue = 70 };
+    byte[][] seeds =
+    [
+        MdCodec.Compile(new Design(12, 6, Enumerable.Range(0, 72).Select(i => (byte)(i % 4 == 0 ? 9 : i % 3 + 1)).ToArray()), s1).FileBytes,
+        MdCodec.Compile(new Design(16, 8, Enumerable.Range(0, 128).Select(i => (byte)(i % 16)).ToArray()), s2).FileBytes,
+        MdCodec.Compile(new Design(10, 5, Enumerable.Range(0, 50).Select(i => (byte)(i % 8 + 1)).ToArray()), s3).FileBytes,
+    ];
+    int[] hotOffsets = [0x08, 0x09, 0x26, 0x27, 0x28, 0x29, 0x34, 0x35, 0x36, 0x37, 0x1b1, 0x1b2, 0x1b3, 0x1b4, 0x1b5, 0x1ba, 0x1bb, 0x200, 0x201, 0x206, 0x207];
+    var rng = new Random(12345);
+    int opened = 0;
+    for (int round = 0; round < 2000; round++)
+    {
+        byte[] src = seeds[round % seeds.Length];
+        byte[] mutated = (byte[])src.Clone();
+        int edits = rng.Next(1, 4);
+        for (int e = 0; e < edits; e++)
+        {
+            int pos = rng.Next(3) == 0 ? rng.Next(mutated.Length) : hotOffsets[rng.Next(hotOffsets.Length)];
+            mutated[pos] = rng.Next(3) == 0 ? (byte)0xff : (byte)rng.Next(256);
+        }
+        if (rng.Next(10) == 0 && mutated.Length > MdCodec.HeaderSize + 1)
+            mutated = mutated[..rng.Next(MdCodec.HeaderSize, mutated.Length)];
+
+        PatternDocument doc;
+        try { doc = PatternFile.Open(mutated); }
+        catch (Exception e) when (e is MdFormatException or ArgumentException) { continue; }
+        catch (Exception e) { throw new Exception($"round {round} Open threw {e.GetType().Name}: {e.Message}"); }
+
+        opened++;
+        try
+        {
+            PatternThumbnail.Render(doc.Design, 112, 112);
+            Validator.Validate(doc.Design, doc.Settings);
+            PatternFile.Compile(doc);
+        }
+        catch (Exception e) when (e is MdFormatException or ArgumentException) { }
+        catch (Exception e) { throw new Exception($"round {round} post-Open threw {e.GetType().Name}: {e.Message}"); }
+    }
+    Check(opened > 100, $"expected many fuzzed files to open, got {opened}");
+});
+
+Test("Damaged snapshot dimensions (including 65536x65536 int overflow) are rejected as MdFormatException", () =>
+{
+    var snap = new PatternSnapshot { Width = 65536, Height = 65536, Cells = [] };
+    bool threw = false;
+    try { snap.ToDocument(); } catch (MdFormatException) { threw = true; }
+    Check(threw, "65536x65536 empty snapshot must fail with MdFormatException");
 });
 
 Test("Damaged PCX sizes are rejected as format errors", () =>
@@ -713,6 +865,238 @@ Test("A new design gets today's date when it is first saved (not the previous fi
     Check(fresh.NeedsDateStamp(dirty: false), "new design must be stamped");
     Check(!opened.NeedsDateStamp(dirty: false), "unchanged opened file keeps its date");
     Check(opened.NeedsDateStamp(dirty: true), "edited opened file is stamped");
+});
+
+Test("SafeFile.WriteVerified writes valid .MD cleanly and leaves existing file untouched on corrupt bytes", () =>
+{
+    string dir = Path.Combine(Path.GetTempPath(), "ntcwt-safefile-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        string target = Path.Combine(dir, "GOOD.MD");
+        var s = new MdSettings { Mode = 1, FeederCount = 3 };
+        MachinePreset.All[0].ApplyTo(s);
+        var compiled = MdCodec.Compile(new Design(4, 2, [1, 2, 3, 9, 3, 2, 1, 9]), s);
+
+        SafeFile.WriteVerified(target, compiled.FileBytes);
+        Same(compiled.FileBytes, File.ReadAllBytes(target), "valid write");
+        Check(!File.Exists(target + ".tmp"), "no .tmp left after valid write");
+
+        var corrupt = (byte[])compiled.FileBytes.Clone();
+        corrupt[0x34] = 0xFF; corrupt[0x35] = 0xFF; corrupt[0x36] = 0xFF; corrupt[0x37] = 0xFF;
+        bool threw = false;
+        try { SafeFile.WriteVerified(target, corrupt); } catch (MdFormatException) { threw = true; }
+        Check(threw, "corrupt bytes must throw MdFormatException");
+        Same(compiled.FileBytes, File.ReadAllBytes(target), "existing target untouched on error");
+        Check(!File.Exists(target + ".tmp"), "no .tmp left after error");
+    }
+    finally
+    {
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+    }
+});
+
+Test("PatternFile.SaveToFile & IsMachineFriendlyFileName enforce 8.3 ASCII rules without mutating caller doc", () =>
+{
+    Check(PatternFile.IsMachineFriendlyFileName("ARGYLE01.MD"), "11-char ASCII valid");
+    Check(PatternFile.IsMachineFriendlyFileName("A.MD"), "short valid");
+    Check(!PatternFile.IsMachineFriendlyFileName(""), "empty invalid");
+    Check(!PatternFile.IsMachineFriendlyFileName("TOOLONG12.MD"), ">11 invalid");
+    Check(!PatternFile.IsMachineFriendlyFileName("MY FILE.MD"), "space invalid");
+    Check(!PatternFile.IsMachineFriendlyFileName("ลาย1.MD"), "non-ASCII invalid");
+
+    string dir = Path.Combine(Path.GetTempPath(), "ntcwt-savefile-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var s = new MdSettings { Mode = 1, FeederCount = 3, RawDate8 = [0x31, 0x30, 0x33, 0x31, 0x32, 0x30, 0xc0, 0x08], DateCode = "20031201" };
+        MachinePreset.All[0].ApplyTo(s);
+        var doc = new PatternDocument { Design = new Design(4, 2, [1, 2, 3, 9, 3, 2, 1, 9]), Settings = s };
+        string wacPath = Path.Combine(dir, "EXPORT.WAC");
+        var res = PatternFile.SaveToFile(doc, wacPath, "EXPORT.WAC", dirty: false);
+        Check(res.Settings.WacFormat && res.Settings.PatternName == "EXPORT.WAC", "saved settings updated");
+        Check(!doc.Settings.WacFormat && doc.Settings.PatternName == "PATTERN.MD", "caller doc.Settings not mutated");
+        Same(res.FileBytes, File.ReadAllBytes(wacPath), "file written matches CompiledPattern");
+    }
+    finally
+    {
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+    }
+});
+
+Test("AppSettings loads legacy JSON with removed AutoSave properties and deduplicates recent files per OS", () =>
+{
+    string dir = Path.Combine(Path.GetTempPath(), "ntcwt-settings-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        string file = Path.Combine(dir, "settings.json");
+        File.WriteAllText(file, """
+        {
+          "RecentFiles": ["C:\\tmp\\a.md"],
+          "AutoSaveEnabled": true,
+          "AutoSaveIntervalSeconds": 45,
+          "ShowRulers": false
+        }
+        """);
+        var loaded = AppSettings.Load(file);
+        Check(!loaded.ShowRulers && loaded.RecentFiles.Count == 1, "legacy JSON loads cleanly");
+
+        string p1 = Path.Combine(dir, "Demo.MD");
+        string p2 = Path.Combine(dir, "demo.md");
+        loaded.ClearRecentFiles(file);
+        loaded.AddRecentFile(p1, file);
+        loaded.AddRecentFile(p2, file);
+        if (OperatingSystem.IsWindows())
+            Check(loaded.RecentFiles.Count == 1 && loaded.RecentFiles[0] == Path.GetFullPath(p2), "Windows deduplicates ignoring case");
+        else
+            Check(loaded.RecentFiles.Count == 2, "Linux treats different case as distinct paths");
+
+        for (int i = 0; i < 12; i++) loaded.AddRecentFile(Path.Combine(dir, $"F{i}.MD"), file);
+        Check(loaded.RecentFiles.Count == 10, $"caps at 10, got {loaded.RecentFiles.Count}");
+        Check(File.Exists(file) && !File.Exists(file + ".tmp"), "saved durably without leftover .tmp");
+    }
+    finally
+    {
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+    }
+});
+
+Test("SessionStore.RestoreOrphans skips corrupted .MD files and still recovers other tabs and legacy autosaves", () =>
+{
+    string dir = Path.Combine(Path.GetTempPath(), "ntcwt-restore-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var s = new MdSettings { Mode = 1, FeederCount = 3 };
+        MachinePreset.All[0].ApplyTo(s);
+        var validDoc = new PatternDocument { Design = new Design(4, 2, [1, 2, 3, 9, 3, 2, 1, 9]), Settings = s };
+        string goodMd = Path.Combine(dir, "GOOD.MD");
+        string badMd = Path.Combine(dir, "BAD.MD");
+        File.WriteAllBytes(goodMd, MdCodec.Compile(validDoc.Design, validDoc.Settings).FileBytes);
+        var corrupt = (byte[])File.ReadAllBytes(goodMd).Clone();
+        corrupt[0x34] = 0xFF; corrupt[0x35] = 0xFF; corrupt[0x36] = 0xFF; corrupt[0x37] = 0xFF;
+        corrupt[0x1B2] = 0xFF; corrupt[0x1B3] = 0xFF; corrupt[0x1B4] = 0xFF; corrupt[0x1B5] = 0xFF;
+        File.WriteAllBytes(badMd, corrupt);
+
+        string sessRoot = Path.Combine(dir, "sessions");
+        var storeA = new SessionStore(sessRoot, 1001, _ => false);
+        var dirtyDoc = new PatternDocument { Design = new Design(2, 2, [1, 1, 2, 2]), Settings = s.CloneForNewDesign() };
+        Check(storeA.Save([
+            new() { FilePath = badMd, Dirty = false },
+            new() { FilePath = goodMd, Dirty = false, CamX = 5, Zoom = 8 },
+            new() { FilePath = null, Dirty = true, Content = PatternSnapshot.From(dirtyDoc, null), Version = 2 },
+        ], active: 1), "saved orphan session");
+
+        var legacyWriter = new AutoSaveStore(Path.Combine(dir, "legacy"), 999, _ => false);
+        Check(legacyWriter.Save(dirtyDoc, null), "saved legacy autosave");
+
+        var storeB = new SessionStore(sessRoot, 1002, _ => false);
+        var legacyReader = new AutoSaveStore(Path.Combine(dir, "legacy"), 1002, _ => false);
+        var restored = storeB.RestoreOrphans(legacyReader);
+        Check(restored.Tabs.Count == 3, $"expected 3 restored tabs (good + dirty + legacy), got {restored.Tabs.Count}");
+        Check(restored.MissingCount == 1, $"expected 1 skipped damaged file, got {restored.MissingCount}");
+        Check(restored.UnsavedCount == 2, $"expected 2 unsaved tabs, got {restored.UnsavedCount}");
+        Check(restored.ActiveIndex == 0, $"active was tab 1 (goodMd), which became index 0, got {restored.ActiveIndex}");
+        Check(restored.Tabs[0].State.Path == goodMd && restored.Tabs[0].Info.Zoom == 8, "clean tab reopened");
+    }
+    finally
+    {
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+    }
+});
+
+Test("CrashLog, PathComparer and SystemRemovableDrives behave safely across platforms", () =>
+{
+    string dir = Path.Combine(Path.GetTempPath(), "ntcwt-misc-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        string? written = CrashLog.Write(new InvalidOperationException("boom"), "UnitTest", dir);
+        Check(written != null && File.Exists(written) && File.ReadAllText(written).Contains("UnitTest") && File.ReadAllText(written).Contains("boom"),
+            "CrashLog wrote entry");
+        Check(PathComparer.Equals("abc", OperatingSystem.IsWindows() ? "ABC" : "abc"), "PathComparer matches OS");
+        if (!OperatingSystem.IsWindows()) Check(!PathComparer.Equals("abc", "ABC"), "Linux PathComparer is case-sensitive");
+        _ = SystemRemovableDrives.Instance.ListDrives();
+        Check(!SystemRemovableDrives.Instance.IsRemovablePath(""), "empty path is not removable and does not throw");
+    }
+    finally
+    {
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+    }
+});
+
+Test("Editor: Undo/Redo back to the last saved state clears Dirty; un-tracked edits or evicted history stay Dirty", () =>
+{
+    // 1. Clean saved document -> edit -> undo back -> Dirty is false -> redo -> Dirty is true
+    var e = NewEditor(4, 2, 1, 1, 1, 1, 9, 9, 9, 9);
+    e.Dirty = false;
+    Check(!e.Dirty, "initially clean");
+    e.ActiveCode = 2;
+    e.FillAt(0, 0, true);
+    Check(e.Dirty, "dirty after edit");
+    e.Undo();
+    Check(!e.Dirty, "undo back to saved state clears Dirty");
+    e.Redo();
+    Check(e.Dirty, "redo moves away from saved state -> Dirty is true");
+
+    // 2. Edit -> Save -> Undo (dirty again) -> Redo back to saved state -> Dirty is false
+    e.Dirty = false; // saved at edited state
+    e.Undo();
+    Check(e.Dirty, "undoing past saved point is Dirty");
+    e.Redo();
+    Check(!e.Dirty, "redoing back to saved point clears Dirty");
+
+    // 3. Branching edit from past the saved state can never become clean again without saving
+    e.Undo();
+    Check(e.Dirty, "before saved point");
+    e.ActiveCode = 3;
+    e.FillAt(0, 1, true);
+    Check(e.Dirty, "branched edit");
+    e.Undo();
+    Check(e.Dirty, "undoing branch back to pre-save point is still Dirty (saved state is gone)");
+
+    // 4. Settings/resize (F2/F3 single-notify path) and CancelLift + SwitchTo preserve clean-state tracking
+    e = NewEditor(2, 2, 1, 1, 9, 9);
+    e.Dirty = false;
+    e.ChangeSettings(s => s.Mode = 2, width: 3, height: 2);
+    Check(e.Dirty, "dirty after settings+resize");
+    e.Undo();
+    Check(!e.Dirty, "undo settings+resize restores clean state");
+
+    e.Selection = new SelectionRect(0, 0, 1, 1);
+    var lifted = e.LiftSelection()!;
+    Check(e.CancelLift() && !e.Dirty, "CancelLift restores clean state");
+    e.ActiveCode = 4;
+    e.FillAt(0, 1, true); // edit -> dirty
+    var tabB = Editor.NewDocument(new PatternDocument { Design = new Design(1, 1, [1]), Settings = new MdSettings() }, @"C:\x\B.MD");
+    var tabA = e.SwitchTo(tabB);
+    Check(!e.Dirty, "tab B is clean");
+    e.SwitchTo(tabA);
+    Check(e.Dirty, "tab A still dirty after switch");
+    e.Undo();
+    Check(!e.Dirty, "tab A undo back to clean after SwitchTo");
+
+    // 5. History eviction past cap (40 steps) keeps Dirty true even after undoing everything remaining
+    e = NewEditor(4, 1, 1, 1, 1, 1);
+    e.Dirty = false;
+    for (int i = 0; i < 45; i++)
+    {
+        e.PushUndo();
+        e.D.Cells[0] = (byte)(i % 5 + 1);
+        e.NotifyChanged();
+    }
+    while (e.CanUndo) e.Undo();
+    Check(e.Dirty, "clean state was evicted from undo history -> remains Dirty");
+
+    // 6. Un-tracked NotifyChanged() (no PushUndo, e.g. header name change) invalidates clean state
+    e = NewEditor(2, 1, 1, 1);
+    e.Dirty = false;
+    e.ActiveCode = 2;
+    e.FillAt(0, 0, true);
+    e.Doc.Settings.PatternName = "RENAMED.MD";
+    e.NotifyChanged();
+    e.Undo();
+    Check(e.Dirty, "un-tracked edit invalidates prior clean state");
 });
 
 // ---- real sample files from the original PaiLung NtcWT installation -----------------------------

@@ -100,7 +100,7 @@ public sealed class SizeDialog : Window
                 Ui.Form(("ความกว้าง (เข็ม):", tw), ("ความสูง (แถว):", th)),
                 Ui.Buttons(this, () =>
                 {
-                    if (!Ui.ReadInt(tw.Text, 1, 16384, "ความกว้าง", out int w) || !Ui.ReadInt(th.Text, 1, 65535, "ความสูง", out int h)) return false;
+                    if (!Ui.ReadInt(tw.Text, 1, MdCodec.MaxWidth, "ความกว้าง", out int w) || !Ui.ReadInt(th.Text, 1, MdCodec.MaxHeight, "ความสูง", out int h)) return false;
                     W = w; H = h;
                     return true;
                 }),
@@ -367,9 +367,9 @@ public sealed class ImportImageDialog : Window
         void UpdatePreview()
         {
             previewTimer.Stop();
-            if (!int.TryParse(txtW.Text.Trim(), out int w) || !int.TryParse(txtH.Text.Trim(), out int h) || w < 1 || h < 1 || w > 16384 || h > 65535)
+            if (!int.TryParse(txtW.Text.Trim(), out int w) || !int.TryParse(txtH.Text.Trim(), out int h) || w < 1 || h < 1 || w > MdCodec.MaxWidth || h > MdCodec.MaxHeight)
             {
-                previewNote.Text = "ใส่ขนาด 1–16,384 × 1–65,535";
+                previewNote.Text = $"ใส่ขนาด 1–{MdCodec.MaxWidth:N0} × 1–{MdCodec.MaxHeight:N0}";
                 return;
             }
             var allowed = colorBoxes.Select((cb, i) => (cb, i)).Where(x => x.cb.IsChecked == true).Select(x => (byte)x.i).ToList();
@@ -440,8 +440,8 @@ public sealed class ImportImageDialog : Window
                 new StackPanel { Orientation = Orientation.Horizontal, Children = { leftColumn, previewGroup } },
                 Ui.Buttons(this, () =>
                 {
-                    if (!Ui.ReadInt(txtW.Text, 1, 16384, "ความกว้าง", out int w) ||
-                        !Ui.ReadInt(txtH.Text, 1, 65535, "ความสูง", out int h)) return false;
+                    if (!Ui.ReadInt(txtW.Text, 1, MdCodec.MaxWidth, "ความกว้าง", out int w) ||
+                        !Ui.ReadInt(txtH.Text, 1, MdCodec.MaxHeight, "ความสูง", out int h)) return false;
 
                     AllowedCodes.Clear();
                     for (byte c = 0; c < 16; c++)
@@ -595,8 +595,8 @@ public sealed class MachineWindow : Window
                         !Ui.ReadInt(needles.Text, 0, 65535, "จำนวนเข็ม", out int n) ||
                         !Ui.ReadInt(feeders.Text, 1, 24, "จำนวน Feeder", out int f) ||
                         !Ui.ReadInt(slvValue.Text, 0, 65535, "ค่า SLV", out int sv) ||
-                        !Ui.ReadInt(width.Text, 1, 16384, "ความกว้าง", out int w) ||
-                        !Ui.ReadInt(height.Text, 1, 65535, "ความสูง", out int h)) return false;
+                        !Ui.ReadInt(width.Text, 1, MdCodec.MaxWidth, "ความกว้าง", out int w) ||
+                        !Ui.ReadInt(height.Text, 1, MdCodec.MaxHeight, "ความสูง", out int h)) return false;
                     string pn = name.Text.Trim();
                     if (pn.Length == 0) pn = "PATTERN.MD";
                     if (pn.Any(c => c > 0x7e || c < 0x20))

@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-latest, ubuntu-latest ]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build NtcWT.Core
+        run: dotnet build src/NtcWT.Core/NtcWT.Core.csproj -c Release
+
+      - name: Run NtcWT.Tests
+        run: dotnet run --project tests/NtcWT.Tests -c Release
+
+      - name: Build NtcWT.App (Windows)
+        if: runner.os == 'Windows'
+        run: dotnet build src/NtcWT.App/NtcWT.App.csproj -c Release
+
+      - name: Publish single-file Windows exe
+        if: runner.os == 'Windows'
+        run: >
+          dotnet publish src/NtcWT.App/NtcWT.App.csproj -c Release -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -o dist
+
+      - name: Upload Windows artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NtcWT-win-x64
+          path: dist/NtcWT.exe
+          retention-days: 14

@@ -11,7 +11,25 @@ public sealed class Editor
 {
     public PatternDocument Doc { get; private set; }
     public string? FilePath { get; set; }
-    public bool Dirty { get; set; }
+
+    static long nextStateId;
+    static long NewStateId() => Interlocked.Increment(ref nextStateId);
+
+    bool dirty;
+    long currentStateId = NewStateId();
+    long? cleanStateId;
+    bool hasPendingUndoEdit;
+
+    public bool Dirty
+    {
+        get => dirty;
+        set
+        {
+            dirty = value;
+            hasPendingUndoEdit = false;
+            cleanStateId = value ? null : currentStateId;
+        }
+    }
 
     /// <summary>
     /// True when the header name came from a file or the user typed it; false for new, sample and imported patterns,
@@ -29,8 +47,8 @@ public sealed class Editor
     public SelectionRect? Selection { get; set; }
     Design? clipboard;
 
-    /// <summary>One undo step: the stitches and the machine settings (F2/F3 changes undo too).</summary>
-    internal readonly record struct Snapshot(Design Design, MdSettings Settings);
+    /// <summary>One undo step: the stitches, the machine settings (F2/F3 changes undo too) and the state identity for clean-state tracking.</summary>
+    internal readonly record struct Snapshot(Design Design, MdSettings Settings, long StateId);
 
     // Not readonly: switching tabs swaps in the other document's history (SwitchTo).
     List<Snapshot> undo = [];
@@ -47,6 +65,7 @@ public sealed class Editor
         settings.KnitMasks[0] = 0b001; settings.KnitMasks[1] = 0b010; settings.KnitMasks[2] = 0b100;
         settings.TuckMasks[0] = 0b010; settings.TuckMasks[1] = 0b100; settings.TuckMasks[2] = 0b001;
         Doc = new PatternDocument { Design = Design.Blank(48, 36), Settings = settings };
+        cleanStateId = currentStateId;
     }
 
     public Design D => Doc.Design;
@@ -55,7 +74,12 @@ public sealed class Editor
 
     public void NotifyChanged(bool dirty = true)
     {
-        if (dirty) Dirty = true;
+        if (dirty)
+        {
+            if (!hasPendingUndoEdit) cleanStateId = null;
+            this.dirty = true;
+        }
+        hasPendingUndoEdit = false;
         Changed?.Invoke();
     }
 
@@ -70,7 +94,10 @@ public sealed class Editor
         FilePath = path;
         HeaderNameExplicit = path != null;
         Selection = null;
-        Dirty = false;
+        currentStateId = NewStateId();
+        cleanStateId = currentStateId;
+        dirty = false;
+        hasPendingUndoEdit = false;
         DesignReplaced?.Invoke();
         Changed?.Invoke();
     }
@@ -88,6 +115,8 @@ public sealed class Editor
         internal bool Dirty, HeaderNameExplicit;
         internal SelectionRect? Selection;
         internal List<Snapshot> Undo = [], Redo = [];
+        internal long StateId;
+        internal long? CleanStateId;
 
         public PatternDocument Document => Doc;
         public string? Path => FilePath;
@@ -96,25 +125,37 @@ public sealed class Editor
     }
 
     /// <summary>A document that is not on the board yet (a tab opened in the background).</summary>
-    public static DocumentState NewDocument(PatternDocument doc, string? path, bool dirty = false, bool? headerNameExplicit = null) =>
-        new() { Doc = doc, FilePath = path, Dirty = dirty, HeaderNameExplicit = headerNameExplicit ?? path != null };
+    public static DocumentState NewDocument(PatternDocument doc, string? path, bool dirty = false, bool? headerNameExplicit = null)
+    {
+        long id = NewStateId();
+        return new()
+        {
+            Doc = doc, FilePath = path, Dirty = dirty,
+            HeaderNameExplicit = headerNameExplicit ?? path != null,
+            StateId = id, CleanStateId = dirty ? null : id,
+        };
+    }
 
     /// <summary>Puts <paramref name="next"/> on the board and returns the document that was there, untouched.</summary>
     public DocumentState SwitchTo(DocumentState next)
     {
         var current = new DocumentState
         {
-            Doc = Doc, FilePath = FilePath, Dirty = Dirty, HeaderNameExplicit = HeaderNameExplicit,
+            Doc = Doc, FilePath = FilePath, Dirty = dirty, HeaderNameExplicit = HeaderNameExplicit,
             Selection = Selection, Undo = undo, Redo = redo,
+            StateId = currentStateId, CleanStateId = cleanStateId,
         };
         lift = null;
+        hasPendingUndoEdit = false;
         Doc = next.Doc;
         FilePath = next.FilePath;
-        Dirty = next.Dirty;
         HeaderNameExplicit = next.HeaderNameExplicit;
         Selection = next.Selection;
         undo = next.Undo;
         redo = next.Redo;
+        currentStateId = next.StateId;
+        cleanStateId = next.CleanStateId;
+        dirty = currentStateId != cleanStateId;
         DesignReplaced?.Invoke();
         Changed?.Invoke();
         return current;
@@ -131,7 +172,7 @@ public sealed class Editor
 
     static Design Copy(Design d) => new(d.Width, d.Height, (byte[])d.Cells.Clone());
 
-    Snapshot Take() => new(Copy(D), Doc.Settings.Clone());
+    Snapshot Take() => new(Copy(D), Doc.Settings.Clone(), currentStateId);
 
     void Restore(Snapshot s)
     {
@@ -145,6 +186,8 @@ public sealed class Editor
         int max = Width * Height > 1_000_000 ? 5 : 40;
         undo.Add(Take());
         while (undo.Count > max) undo.RemoveAt(0);
+        currentStateId = NewStateId();
+        hasPendingUndoEdit = true;
         redo.Clear();
     }
 
@@ -155,20 +198,28 @@ public sealed class Editor
     {
         lift = null;
         if (undo.Count == 0) return;
+        var prev = undo[^1];
         redo.Add(Take());
-        Restore(undo[^1]);
         undo.RemoveAt(undo.Count - 1);
-        NotifyChanged();
+        currentStateId = prev.StateId;
+        hasPendingUndoEdit = false;
+        dirty = currentStateId != cleanStateId;
+        Restore(prev);
+        Changed?.Invoke();
     }
 
     public void Redo()
     {
         lift = null;
         if (redo.Count == 0) return;
+        var next = redo[^1];
         undo.Add(Take());
-        Restore(redo[^1]);
         redo.RemoveAt(redo.Count - 1);
-        NotifyChanged();
+        currentStateId = next.StateId;
+        hasPendingUndoEdit = false;
+        dirty = currentStateId != cleanStateId;
+        Restore(next);
+        Changed?.Invoke();
     }
 
     /// <summary>
@@ -348,15 +399,15 @@ public sealed class Editor
 
     public void Resize(int nw, int nh, bool undoStep = true)
     {
-        nw = Math.Clamp(nw, 1, 16384);
-        nh = Math.Clamp(nh, 1, 65535);
+        nw = Math.Clamp(nw, 1, MdCodec.MaxWidth);
+        nh = Math.Clamp(nh, 1, MdCodec.MaxHeight);
         if (nw == Width && nh == Height) return;
         if (undoStep) PushUndo();
         var next = Design.Blank(nw, nh);
         for (int y = 0; y < Math.Min(nh, Height); y++)
             Array.Copy(D.Cells, y * Width, next.Cells, y * nw, Math.Min(nw, Width));
         SetDesign(next);
-        NotifyChanged();
+        if (undoStep) NotifyChanged();
     }
 
     // ---- selection / clipboard ---------------------------------------------------------
@@ -422,17 +473,17 @@ public sealed class Editor
         for (int y = 0; y < s.H; y++)
             for (int x = 0; x < s.W; x++) c[y * s.W + x] = Get(s.X + x, s.Y + y);
         var savedRedo = redo.ToList();
-        bool wasDirty = Dirty;
+        long? savedCleanStateId = cleanStateId;
         PushUndo();
         for (int y = 0; y < s.H; y++)
             for (int x = 0; x < s.W; x++) Set(D.Cells, s.X + x, s.Y + y, EraseCode);
         Selection = null;
-        lift = new LiftState(s, wasDirty, savedRedo, undo, undo.Count);
+        lift = new LiftState(s, savedCleanStateId, savedRedo, undo, undo.Count);
         return new Design(s.W, s.H, c);
     }
 
     /// <summary>What <see cref="CancelLift"/> needs to undo a lift without a trace.</summary>
-    sealed record LiftState(SelectionRect Selection, bool Dirty, List<Snapshot> Redo, List<Snapshot> UndoList, int UndoCount);
+    sealed record LiftState(SelectionRect Selection, long? CleanStateId, List<Snapshot> Redo, List<Snapshot> UndoList, int UndoCount);
 
     /// <summary>The block lifted by <see cref="LiftSelection"/>, still not put down; null otherwise.</summary>
     LiftState? lift;
@@ -447,11 +498,15 @@ public sealed class Editor
         var l = lift;
         lift = null;
         if (l == null || !ReferenceEquals(undo, l.UndoList) || undo.Count != l.UndoCount || undo.Count == 0) return false;
-        Restore(undo[^1]);
+        var prev = undo[^1];
         undo.RemoveAt(undo.Count - 1);
         redo = l.Redo;
+        cleanStateId = l.CleanStateId;
+        currentStateId = prev.StateId;
+        dirty = currentStateId != cleanStateId;
+        hasPendingUndoEdit = false;
+        Restore(prev);
         Selection = l.Selection;
-        Dirty = l.Dirty;
         Changed?.Invoke();
         return true;
     }

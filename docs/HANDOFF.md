@@ -1,6 +1,7 @@
 # ส่งต่องาน: NtcWT Pattern Studio (Windows native)
 
 เอกสารนี้สำหรับผู้พัฒนา (คนหรือ AI) ที่จะรับงานต่อ อ่านไฟล์นี้ก่อนแก้โค้ด
+**อัปเดต 2026-11-11 (1.4.3):** แก้ไข A1–A9 ครบแล้ว (รวม A8 Undo กลับจุดบันทึกล่าสุดล้างสถานะ `Dirty`) และย้ายโค้ดที่ไม่ใช่ UI ไป Core พร้อมรองรับ path/USB/directory sync สำหรับ Linux (L1, L2.1–L2.3), ย้าย `<Version>1.4.3</Version>` ไป [Directory.Build.props](../Directory.Build.props), publish `dist\NtcWT.exe` 1.4.3 (`--screenshot`), และเพิ่ม [.github/workflows/ci.yml](../.github/workflows/ci.yml); ผู้ใช้ยืนยันเป้าหมาย Linux คือ **Debian x64** และอนุมัติใช้ Avalonia (NuGet) สร้าง `src/NtcWT.Desktop` — รายละเอียดดู [§11](#11-งานที่ต้องทำต่อ-รีวิว-2026-11-11--แผนเวอร์ชัน-linux)
 สถานะ ณ 2026-11-04: merge `windows-app` เข้า **`main`** แล้ว (fast-forward, ผู้ใช้อนุมัติ) — ทั้งสอง branch มีแต่ตัว Windows native; remote คือ `origin` = github.com/datcick/NtcWT — ตรวจ `git status` ว่า branch ตรงกับ origin หรือยัง
 
 > โครงสร้างเก่า (webapp + LibreSprite + Python/JS) ถูกลบแล้ว ดูย้อนหลังได้ที่ commit `4bab2b3` (`0.1`) ในประวัติ git
@@ -60,10 +61,16 @@ src/NtcWT.Core/        ไลบรารีไม่มี UI — ทุกอ�
   ImageCodecs.cs       BMP 24/8-bit, PCX, แปลงภาพ BGRA เป็นรหัสสี
   Editor.cs            เอกสารที่เปิดอยู่ + undo/redo (รวมค่าเครื่อง) + เครื่องมือวาดทุกแบบ + enum Tool (ย้ายจาก App 2026-11-05 เพื่อเทสต์)
   PatternTile.cs       ลวดลายสำหรับเทสี (PatternTile, TileFill, PatternTileLibrary)
-  SessionStore.cs      แท็บที่เปิดอยู่ทั้งหมดบนดิสก์ (session-<pid>/session.json + tab-<id>.json) — เปิดงานล่าสุดคืน/กันไฟดับ
+  SessionStore.cs      แท็บที่เปิดอยู่ทั้งหมดบนดิสก์ (session-<pid>/session.json + tab-<id>.json, thread-safe + RestoreOrphans) — เปิดงานล่าสุดคืน/กันไฟดับ
+  SafeFile.cs          เขียนไฟล์แบบ WriteThrough + Flush + File.Move (WriteDurably) และตรวจสอบหลังเขียน/ซิงก์โฟลเดอร์บน Linux (WriteVerified)
+  PathComparer.cs      เทียบ path ตามระบบปฏิบัติการ (Windows ไม่สนตัวพิมพ์ใหญ่-เล็ก, Linux/macOS สนตัวพิมพ์)
+  AppSettings.cs       ไฟล์ล่าสุด, โฟลเดอร์ที่เปิดล่าสุด, ขนาด/ตำแหน่งหน้าต่าง, การพับแผง (settings.json)
+  CrashLog.cs          บันทึก error ที่ไม่คาดไว้ลง LocalApplicationData/NtcWT/logs/crash-yyyyMMdd.log
+  RemovableDrives.cs   รายการไดรฟ์และตรวจสื่อถอดได้/USB (Windows DriveInfo / Linux /proc/mounts + /sys/block)
+  ImageCodecs.cs       BMP 24/8-bit, PCX, ตัวเข้ารหัส PNG 24-bit ใน Core, ResizeBgra, MaxExportPixels
 src/NtcWT.App/         WPF
   MainWindow.xaml(.cs) หน้าต่างหลัก, เมนู, ปุ่มลัด (OnKey), เปิด/บันทึก/ส่งออก, Pre-flight dialog, แถบลวดลาย, จำ layout, แจ้งเตือน (ShowToast)
-  MainWindow.Tabs.cs   แท็บงาน (DocTab, PrepareNewTab, SwitchToTab, CloseTab) + SaveSession/RestoreSession
+  MainWindow.Tabs.cs   แท็บงาน (DocTab, PrepareNewTab, SwitchToTab, CloseTab) + บันทึก session เบื้องหลัง (StartSessionSave/SaveSession) + RestoreSession
   MainWindow.Screenshot.cs  --screenshot <png> สำหรับตรวจอัตโนมัติ
   HomeScreen.cs        หน้าแรก: ลายใหม่/เปิด/ตัวอย่าง + ไฟล์ล่าสุดพร้อมภาพย่อย (ใช้ PatternBrowser.Thumbnail)
   Msg.cs               กล่องข้อความธีมมืด แทน MessageBox (ยกเว้น App.OnUnhandled ที่ต้องใช้ของระบบ)
@@ -76,8 +83,6 @@ src/NtcWT.App/         WPF
   PatternOpenWindow.cs หน้าต่างเปิดไฟล์ (Ctrl+O) ที่ใช้ PatternBrowser — ปุ่มไปหน้าต่างของ Windows ได้
   PreflightWindow.cs   ผลตรวจสอบก่อนส่งเครื่อง (F4 และก่อนบันทึก) — รายการปัญหาคลิกแล้วกระโดดไปจุดนั้น + ตารางสี
   RulerControl.cs      ไม้บรรทัดเลขเข็ม/แถวรอบกระดาน
-  CrashLog.cs          บันทึก error ที่ไม่คาดไว้ลง %LOCALAPPDATA%\NtcWT\logs\crash-yyyyMMdd.log
-  AppSettings.cs       ไฟล์ล่าสุด, โฟลเดอร์ที่เปิดล่าสุด, ขนาด/ตำแหน่งหน้าต่าง, การพับแผง (%LOCALAPPDATA%\NtcWT\settings.json)
   App.xaml             สไตล์ธีมมืดของทุก control (สีมาจาก Theme.cs)
 tests/NtcWT.Tests/     ชุดทดสอบ
 docs/                  เอกสาร reverse engineering (บางส่วนอ้างถึงเครื่องมือ Python/JS เก่าที่ถูกลบแล้ว — ดูได้ใน git ที่ 9edd792)
@@ -407,6 +412,8 @@ TODO.md                งานที่เหลือ
 
 ## 10. งานต่อไป
 
+> งานจากรีวิว 2026-11-11 และแผนเวอร์ชัน Linux อยู่ใน §11 ด้านล่าง (ใหม่กว่ารายการในหัวข้อนี้) — งานในหัวข้อนี้ที่ยังไม่เสร็จ (ระยะ 1 ทดสอบกับเครื่องทอจริง) ยังต้องทำเหมือนเดิม
+
 แผนเต็มแบ่งเป็นระยะอยู่ใน [TODO.md](../TODO.md) (จัดใหม่ 2026-11-04) — สรุปลำดับ:
 0. **เตรียมเครื่อง** — .NET 8 SDK + Git + ไฟล์ตัวอย่าง แล้วรันเทสต์ให้ได้ `0 failed, 0 skipped` (งานตรวจด้ายลอยยังไม่เคยรันเทสต์) ก่อนแก้โค้ดอื่น
 1. **ทดสอบกับเครื่องทอจริง** (ทั้งลายใหม่และไฟล์ที่เปิดมาแก้) + ถามโรงงานเรื่องค่า TUCK ตั้งต้น, การนับเลขเข็ม, ด้ายลอยสูงสุด — ถ้าเครื่องปฏิเสธไฟล์ ให้เทียบ header กับไฟล์ต้นฉบับที่ใกล้เคียงที่สุดก่อนแก้ codec
@@ -417,3 +424,258 @@ TODO.md                งานที่เหลือ
 โปรแกรมอ้างอิงของ vendor อื่นอยู่ที่ `ref/<ชื่อ>/` บนเครื่องเดิมเท่านั้น (git ignore) — เอกสารของแต่ละตัว (`docs/ref-*.md`) บอก SHA-256 ของไฟล์ไว้ ถ้าเครื่องใหม่ไม่มีโฟลเดอร์ `ref/` ก็อ่านข้อค้นพบจากเอกสารได้เลย ไม่ต้องใช้ไฟล์โปรแกรม — ถ้าจะวิเคราะห์ binary ต่อ ต้องลง REA + Ghidra เองตาม [REA-SETUP.md](REA-SETUP.md) (ไม่มากับ repo)
 
 กติกาเวลาแก้ codec: เพิ่มเทสต์ก่อน → รัน `tests/NtcWT.Tests` ต้องผ่านครบทั้ง 10 ไฟล์ตัวอย่าง → ถ้าต้องเปลี่ยนการเขียน header ต้องมีหลักฐานจากไฟล์ต้นฉบับหรือเอกสารใน `docs/` ไม่เดา
+
+---
+
+## 11. งานที่ต้องทำต่อ (รีวิว 2026-11-11 + แผนเวอร์ชัน Linux)
+
+ที่มา: ผู้ใช้ขอ "รีวิวโปรเจคนี้ และหาสิ่งที่จะแก้ไข พร้อมวางแผนทำเวอร์ชั่น linux ด้วย" (2026-11-11)
+**ความคืบหน้า 2026-11-11 (1.4.3):** ทำ A1–A9 (รวม A8) + `L0` (CI workflow) + `L1` + `L2.1`–`L2.3` (Core/App บน Windows) เสร็จแล้ว; ผู้ใช้เลือกเป้าหมาย **Linux Debian x64**, พฤติกรรมทั่วไป (A8 ล้าง `Dirty` เมื่อ Undo กลับจุดที่บันทึก, ใช้ Avalonia NuGet สร้าง `src/NtcWT.Desktop` คู่กับ WPF ก่อน, แพ็กเกจ `.tar.gz`/`.desktop` หรือมาตรฐานทั่วไป), และอนุมัติ bump version 1.4.3 + commit/push + เริ่ม L3 (`NtcWT.Desktop`)
+
+### 11.0 สถานะล่าสุด และสิ่งที่ตรวจแล้ว/ยังไม่ได้ตรวจ
+
+| เรื่อง | ผล | ตรวจอย่างไร |
+|---|---|---|
+| ชุดทดสอบ Windows | `78 passed, 0 failed, 0 skipped` (`NTC_REQUIRE_SAMPLES=1`, ครบ 10 ไฟล์ตัวอย่าง) | รัน `dotnet run --project tests/NtcWT.Tests` จริงหลังแก้ทั้งหมด |
+| A1 (ไฟล์ .MD เสีย & `RestoreSession`) | แก้ครบใน `MdCodec`/`PatternFile`/`PatternSnapshot`/`ImageCodecs`/`SessionStore`/`MainWindow.Tabs` | เทสต์ใหม่ (logical 65535×65535, C-field ใหญ่, fuzz 2,000 รอบ, snapshot 65536×65536, `RestoreOrphans`) ผ่านครบ + ตัวอย่าง 10 ไฟล์ byte-for-byte |
+| A2 (`dist\NtcWT.exe`) | ย้าย `<Version>1.4.3</Version>` ไป `Directory.Build.props`, build `NtcWT.App` 0 warnings/0 errors และ publish `dist\NtcWT.exe` (1.4.3) แล้ว | รัน `dist\NtcWT.exe --screenshot` ออกรหัส 0 และตรวจภาพจริง (ยังไม่ได้ลองคลิก UI ด้วยมือ) |
+| A3 (`SaveSession` บน UI thread) | วัด 5000×5000 (`From=9ms`, `ToJson=110ms`, `Save=244ms`); ย้าย `SessionStore.Save` ไป `Task.Run` + lock + ข้ามการโคลนแท็บที่ไม่เปลี่ยน (`KeepExistingContent`/`HasWrittenContent`) | เทสต์ `KeepExistingContent`/`HasWrittenContent` ผ่าน — เส้นทาง timer บน WPF จริงยังไม่ได้ลองด้วยมือ |
+| A4 (ส่งออกรูปใหญ่ + PNG ใน Core) | จำกัด `MaxExportPixels = 200_000_000`, `EncodePng` Pure Core (24-bit + zlib + CRC32), เช็กใน `MainWindow.OnExport` + แก้ `(long)editor.Width * editor.Height` ใน `Refresh` | เทสต์ `EncodePng` 1×/3× และ guard ขนาดใหญ่ผ่าน — ยังไม่ได้ลองกดส่งออกใน UI จริง |
+| A5, A6, A7 | แก้ข้อความ crash dialog, ลบ `AutoSaveEnabled`/`AutoSaveIntervalSeconds` (เทสต์อ่าน JSON เก่าแล้ว), ใช้ค่าคงที่ `MdCodec.MaxWidth`/`MaxHeight` (16384×65535) ร่วมกันทุกจุด | ผ่านในชุดทดสอบ + App build |
+| A8 (Undo/Redo คืนสถานะ `Dirty`) | ใช้ `StateId` + `cleanStateId` ต่อเอกสารใน `Editor` (รวม `ChangeSettings`, `SwitchTo`, `CancelLift`), ลบ `NotifyChanged()` ซ้ำใน `OnMachine`/`OnFeeders`, แก้ `Resize(..., undoStep:false)` ไม่ยิงซ้ำ | เขียนเทสต์ 6 กรณีล้มก่อน → แก้ → ผ่านครบ (`78 passed`) — ยังไม่ได้ลองกด Ctrl+Z ใน UI จริง |
+| A9 (`Mode1FeederMap` speed + CI) | `Compile` Mode 1 ใช้ตาราง `Mode1FeederMap` (256 ช่อง) แทน `Array.IndexOf` ต่อเข็ม: 640×625 เร็วขึ้นจาก 20.79 ms → 11.08 ms; เพิ่ม [.github/workflows/ci.yml](../.github/workflows/ci.yml) | วัด benchmark (`-c Release`) + ผ่าน 10 ไฟล์ตัวอย่าง byte-for-byte |
+| L1 / L2.1–L2.3 (Core + App wiring) | สร้าง `PathComparer`, `SafeFile`, `CrashLog`, `AppSettings`, `RemovableDrives`, เพิ่ม `SaveToFile`/`IsMachineFriendlyFileName`/`RestoreOrphans` ใน Core และลบไฟล์ซ้ำใน App | ทดสอบแล้วทั้งหมดบน Windows (`78 passed`) |
+| ทุกอย่างเรื่อง Linux | เป้าหมายคือ **Debian `linux-x64`** (Avalonia UI); มี `.github/workflows/ci.yml` (`ubuntu-latest`) และโค้ด Linux (`/proc/mounts`, `/sys/block`, `libc fsync`, `PathComparer`) พร้อมใน Core | **ยังไม่ได้รันบน Linux จริง** (เครื่องนี้ไม่มี WSL Linux/distro มีแต่ `docker-desktop Stopped`) — รอผล GitHub Actions `ubuntu-latest` หลัง push |
+
+กติกาเดิมยังใช้ทุกข้อ: เขียนเทสต์ให้ล้มก่อนแล้วจึงแก้, ไฟล์ที่เขียนออกต้องตรงทุกไบต์, ห้ามแตะ `PaiLung NtcWT\`, commit/push เฉพาะเมื่อผู้ใช้สั่ง, เพิ่ม `<Version>` ทุกครั้งที่ส่ง exe, แตก branch จาก `main`
+
+---
+
+### 11.A งานแก้ไขจากรีวิว (ทำบน Windows ได้เลย ไม่ต้องรอ Linux)
+
+ลำดับแนะนำ: A1 → A2 → A3 → A4…A9 (A1 ควรเสร็จก่อนเริ่มงาน Linux เพราะแก้ใน Core ที่ทั้งสองหน้าจอใช้)
+
+#### A1. ไฟล์ .MD ที่ header เสียทำให้ `OverflowException` หลุดออกมา — สำคัญที่สุด
+
+- **อาการ**: `PatternFile.Open(bytes)` กับไฟล์ที่ header เสียบางแบบโยน `OverflowException` ("Arithmetic operation resulted in an overflow") แทน `MdFormatException`
+- **จุดที่เกิด** (จากผล fuzz 8 กรณี: 6 + 1 + 1):
+  - [MdCodec.cs:512](../src/NtcWT.Core/MdCodec.cs) `Design.Blank(lw, lh)` ใน `LoadLogicalDesign` — `lw`/`lh` มาจาก logical width/height ใน header (0x1B2/0x1B4) ซึ่ง `DecodeFile` ไม่ได้ตรวจ (ตรวจแค่ storage width/height ที่ 0x34/0x36 — บรรทัด 396)
+  - [MdCodec.cs:30](../src/NtcWT.Core/MdCodec.cs) `new byte[width * height]` ใน `Design.Blank`
+  - [MdCodec.cs:590](../src/NtcWT.Core/MdCodec.cs) `new byte[storageWidth * storageHeight]` ใน `Compile` (ถูกเรียกจาก `PatternFile.Open` ตอนลอง compile ซ้ำ)
+  - โปรเจกต์**ไม่ได้**เปิด `CheckForOverflowUnderflow` — การคูณ int ที่ล้นจะ wrap เงียบๆ; exception เกิดเมื่อผลคูณ wrap เป็นค่าลบแล้ว `new byte[ค่าลบ]` โยน `OverflowException` ส่วนกรณีที่ wrap เป็นค่าบวกจะได้ array ผิดขนาดโดยไม่มี error ตรงนั้น (ใน fuzz ไม่พบว่าหลุดเป็น exception อื่น แต่เป็นเหตุผลที่ต้องคูณเป็น `long` แล้วตรวจ ไม่ใช่แค่ดัก exception)
+- **ทำไมหลุด**: [PatternFile.cs:29](../src/NtcWT.Core/PatternFile.cs) เรียก `LoadLogicalDesign` **นอก** `try`; และ `catch` ที่บรรทัด 36 ดักแค่ `MdFormatException or ArgumentException`
+- **ผลกระทบ**:
+  - เปิดด้วยมือ (Ctrl+O, ลากวาง, ไฟล์ล่าสุด): ไม่เป็นไร — `MainWindow.OpenPath` ดัก `OverflowException` อยู่แล้ว
+  - หน้าต่างเปิดไฟล์/ภาพย่อย: ไม่เป็นไร — `PatternBrowser` ดักทุก exception เป็นช่อง ⚠
+  - **เปิดโปรแกรม**: [MainWindow.Tabs.cs:319](../src/NtcWT.App/MainWindow.Tabs.cs) `RestoreSession` ดักแค่ `IOException or UnauthorizedAccessException or MdFormatException or ArgumentException` ถ้าไฟล์ที่เปิดค้างไว้ในแท็บ (แท็บที่ไม่มีงานค้าง จึงเปิดจาก `FilePath`) เสียแบบนี้ระหว่างโปรแกรมปิดอยู่ (เช่น USB ถูกถอดระหว่างเขียนด้วยโปรแกรมอื่น) `RestoreSession` จะโยน exception ใน `OnLoaded` **ทุกครั้งที่เปิดโปรแกรม** และ session เก่าทั้งชุด (รวมแท็บอื่นที่มีงานยังไม่บันทึก) จะไม่ถูกเปิดคืนและไม่ถูกลบ — ข้อมูลยังอยู่ใน `%LOCALAPPDATA%\NtcWT\sessions\` แต่ผู้ใช้ไม่เห็น (ส่วนนี้อ่านจากโค้ด ยังไม่ได้ทำซ้ำ)
+- **วิธีแก้ที่แนะนำ** (แก้ที่ Core เป็นหลัก ไม่เปลี่ยนการเขียนไฟล์):
+  1. `Design.Blank`: คำนวณ `(long)width * height` ถ้า ≤ 0 หรือเกินขนาดสูงสุดที่โปรแกรมรับ (16,384 × 65,535 เท่ากับ `Editor.Resize` และ `DecodePcx`) ให้โยน `MdFormatException`
+  2. `LoadLogicalDesign`: ตรวจ `lw`, `lh` ก่อนจองหน่วยความจำ — ค่าที่เป็นไปไม่ได้ให้โยน `MdFormatException` **แล้วให้ `PatternFile.Open` ตกไปเปิดแบบ RawRows** (ไฟล์ที่ storage ถูกแต่ logical เสียยังควรเปิดได้เป็นแถวเครื่อง ตามหลัก "กันข้อมูลหายเงียบๆ") — ต้องย้ายการเรียก `LoadLogicalDesign` เข้าไปใน `try` ของ `PatternFile.Open`
+  3. `Compile` (บรรทัด 590) และ `PatternFile.CompileRawRows` ([PatternFile.cs:66](../src/NtcWT.Core/PatternFile.cs)): คูณเป็น `long` แล้วตรวจก่อน
+  4. ชั้นกันที่สอง: เพิ่ม `OverflowException` (และควรพิจารณา `IndexOutOfRangeException`) ใน `catch` ของ `RestoreSession` บรรทัด 319 ให้ไฟล์เสียนับเป็น `missing` — งานของแท็บอื่นต้องกลับมาเสมอ
+  5. ดูจุดคล้ายกัน: [ImageCodecs.cs:216](../src/NtcWT.Core/ImageCodecs.cs) `FromBgra` (`new byte[width * height]`), `ResizeBgra` (`dstW * dstH * 4`) — ผู้เรียกใน App ดักไว้แล้วบางทาง ให้ตรวจว่าครบ
+- **เทสต์ที่ต้องเพิ่มก่อนแก้** (ใน `tests/NtcWT.Tests/Program.cs`):
+  - สร้างไฟล์จาก `Compile` ของลายเล็ก แล้วเขียนทับ 0x1B2/0x1B4 (logical width/height) เป็น `FF FF` ทั้งคู่ → `PatternFile.Open` ต้องไม่โยนอะไรนอกจาก `MdFormatException` (หรือเปิดเป็น RawRows ได้)
+  - เทสต์ fuzz ขนาดเล็กแบบกำหนด seed (เช่น 2,000 รอบจากไฟล์ที่ `Compile` เอง ไม่ต้องใช้ไฟล์ตัวอย่าง จึงรันบน CI ได้): ทุกรอบต้องได้ "เปิดได้" หรือ `MdFormatException`/`ArgumentException` เท่านั้น และถ้าเปิดได้ `PatternThumbnail.Render`, `Validator.Validate`, `PatternFile.Compile` ต้องไม่โยน exception อื่น
+- **วิธี fuzz ที่ใช้ตอนรีวิว** (โปรแกรมอยู่ในโฟลเดอร์ชั่วคราว ไม่ได้อยู่ใน repo — ให้เขียนใหม่เป็นเทสต์ตามข้อบน): อ่านไฟล์ตัวอย่างทุกไฟล์ที่ ≤ 300,000 ไบต์ (อ่านอย่างเดียว) → ไฟล์ละ 1,500 รอบ, `Random(12345)` → แต่ละรอบแก้ 1–3 ไบต์ (1 ใน 3 เป็นตำแหน่งสุ่มทั้งไฟล์ ที่เหลือสุ่มจาก offset สำคัญ `0x08,0x09,0x26–0x29,0x34–0x37,0x1B1–0x1B5,0x1BA,0x1BB,0x200,0x201,0x206,0x207`; ค่าใหม่ 1 ใน 3 เป็น `0xFF` ที่เหลือสุ่ม) → 1 ใน 10 ตัดท้ายไฟล์ที่ตำแหน่งสุ่มหลังไบต์ 1,024 → เรียก `PatternFile.Open` แล้วตามด้วย `PatternThumbnail.Render` / `Validator.Validate` / `PatternFile.Compile`
+  ผล: 15,000 ไฟล์, เปิดได้ 8,718, exception ที่ไม่ใช่ `MdFormatException`/`ArgumentException` มีแค่ 8 กรณีข้างบน (ไม่มีกรณีหลังเปิดสำเร็จ)
+- **ตรวจหลังแก้**: เทสต์ใหม่ผ่าน + ไฟล์ตัวอย่าง 10 ไฟล์ยัง byte-for-byte (`NTC_REQUIRE_SAMPLES=1`) + ลองจริง: เปิดไฟล์ → ปิดโปรแกรม → แก้ไบต์ 0x1B2–0x1B5 ของ**สำเนา**ไฟล์นั้นเป็น `FF` → เปิดโปรแกรม ต้องเปิดได้และแท็บอื่นกลับมาครบ (สำรอง `%LOCALAPPDATA%\NtcWT` ก่อนลอง)
+
+#### A2. `dist\NtcWT.exe` เก่ากว่าโค้ด
+
+- `dist\NtcWT.exe` ลงวันที่ 2026-11-04 11:00 แต่ `<Version>` ใน [NtcWT.App.csproj](../src/NtcWT.App/NtcWT.App.csproj) เป็น 1.4.2 (commit ล่าสุด 2026-11-09) — exe ในเครื่องนี้**ไม่มี**แท็บ, session, ย้าย/ย่อ-ขยายส่วนที่เลือก
+- ทำ: publish ใหม่ด้วยคำสั่งใน §2 **หลังแก้ A1** (และเพิ่มเลขเวอร์ชันถ้าจะส่งโรงงาน) แล้วเปิดดูเลขเวอร์ชันที่หน้าแรก/เกี่ยวกับ; รัน `dist\NtcWT.exe --screenshot <ไฟล์.png>` ตรวจว่าเปิดได้
+- `dist/` ถูก git ignore — ไม่ต้อง commit
+
+#### A3. บันทึก session ทำบน UI thread
+
+- [MainWindow.Tabs.cs:257](../src/NtcWT.App/MainWindow.Tabs.cs) `SaveSession` ถูกเรียกจาก `DispatcherTimer` ทุก 10 วินาที (`SessionSeconds`) บน UI thread: `PatternSnapshot.From` (คัดลอกลาย) → `ToJson` → `SessionStore.WriteDurably` (`FileOptions.WriteThrough` + `Flush(true)`) → `File.Move`
+- HANDOFF เดิมจดไว้ว่าลาย 1,872×1,000 = JSON ~2.5 MB ต่อครั้ง; ลายสูงสุด 16,384×65,535 จะใหญ่กว่ามาก → จอน่าจะค้างเป็นช่วงๆ ระหว่างวาด โดยเฉพาะดิสก์ช้า — **ยังไม่ได้วัด**
+- ทำ: (1) วัดก่อน — จับเวลา `SaveSession` กับลาย 5,000×5,000 ที่แก้แล้ว (2) ถ้าเกิน ~50 ms: ทำสำเนาลาย (`PatternSnapshot.From`) บน UI thread แล้วย้าย `ToJson` + เขียนดิสก์ไป `Task.Run` โดยมี lock/คิวเดียว ห้ามเขียนซ้อน และ `OnClosing`/`EmergencyBackup` ต้องรอหรือเขียนแบบ synchronous ให้จบก่อนโปรแกรมปิด (3) `SessionStore.Save` ใช้ `writtenVersions` (Dictionary ธรรมดา) — ถ้าย้าย thread ต้องให้เรียกจาก thread เดียวหรือ lock
+- ระวัง: ลำดับ "เขียน session ใหม่สำเร็จก่อน แล้วจึงลบ session เก่า" (`Discard`) ต้องคงเดิม
+
+#### A4. ส่งออก PNG ของลายใหญ่มาก
+
+- [MainWindow.xaml.cs:1391](../src/NtcWT.App/MainWindow.xaml.cs) `EncodePng(repeat)`: `new int[w * h]` — PNG 3×3 ของลายใหญ่ (เช่น 16,384×65,535 × 3) ล้น int → `OverflowException` หรือ `OutOfMemoryException`; `OnExport` (บรรทัด ~1385) ดักแค่ `IOException or UnauthorizedAccessException` จึงไปถึง `App.OnUnhandled`
+- เช่นเดียวกับ `ImageCodecs.EncodeBmp24/EncodeBmp8` (`stride * d.Height`)
+- ทำ: ตรวจขนาดก่อนส่งออก (จำนวนพิกเซลเป็น `long`) ถ้าเกินขีดที่กำหนด (เสนอ ~200 ล้านพิกเซล) แสดงข้อความภาษาไทยว่าลายใหญ่เกินจะส่งออกเป็นรูป; เพิ่ม `OverflowException`/`OutOfMemoryException` ใน catch เป็นชั้นกันที่สอง
+
+#### A5. ข้อความตอน error ไม่ตรงกับพฤติกรรมปัจจุบัน
+
+- [App.xaml.cs:29](../src/NtcWT.App/App.xaml.cs): "…ถ้าโปรแกรมปิดไปเอง **จะถามกู้งานเมื่อเปิดใหม่**" — ตั้งแต่ 1.2.0 ไม่ถามแล้ว เปิดคืนเป็นแท็บเอง
+- ทำ: แก้เป็นทำนอง "…งานจะกลับมาเป็นแท็บเองเมื่อเปิดโปรแกรมใหม่"
+
+#### A6. ค่าตั้งที่ไม่มีที่ใช้แล้ว
+
+- [AppSettings.cs:11–12](../src/NtcWT.App/AppSettings.cs) `AutoSaveEnabled`, `AutoSaveIntervalSeconds` — เหลือจาก autosave เดิม ไม่มีโค้ดอ่าน (ค้นทั้ง `src/` แล้วไม่พบที่อื่น)
+- ทำ: ลบออก (ไฟล์ `settings.json` เก่าที่ยังมี 2 ค่านี้ต้องยังอ่านได้ — `System.Text.Json` ข้าม property ที่ไม่รู้จักโดยปริยาย ให้ยืนยันด้วยเทสต์/ลองจริง)
+
+#### A7. ขีดจำกัดจำนวนแถวไม่ตรงกัน
+
+- [Validator.cs:46](../src/NtcWT.Core/Validator.cs) error เมื่อ storage height > 65,535 แต่ [MdCodec.cs:588](../src/NtcWT.Core/MdCodec.cs) และ [PatternFile.cs:64](../src/NtcWT.Core/PatternFile.cs) ยอมถึง 65,536 (header เก็บ height − 1 ใน 16 บิต จึงเก็บ 65,536 ได้จริง); `Editor.Resize` จำกัด 65,535
+- จดไว้แล้วตั้งแต่รีวิว 2026-11-05 ว่า "เข้มกว่า ไม่อันตราย" — ทำ: เลือกค่าเดียว (เสนอ 65,535 ทุกที่ เพราะไม่มีไฟล์ตัวอย่างสูง 65,536 ยืนยัน) และใช้ค่าคงที่ร่วมกัน (`MdCodec.MaxWidth`/`MaxHeight`) แทนตัวเลขกระจาย 5 จุด (`Editor.cs:351–352`, `ImageCodecs.cs:115`, `Validator.cs:46`, `MdCodec.cs:588`, `PatternFile.cs:64`) — **ห้ามเปลี่ยนผลการเขียนไฟล์ที่ผ่านอยู่แล้ว**
+
+#### A8. Undo กลับถึงจุดที่บันทึกแล้วยังขึ้น "ยังไม่บันทึก"
+
+- `Editor.Undo`/`Redo` ตั้ง `Dirty = true` เสมอ — บันทึก → วาด 1 ครั้ง → Ctrl+Z ยังขึ้นยังไม่บันทึก และบันทึกซ้ำจะประทับวันที่ใหม่ (ไฟล์ไม่เหมือนเดิมทุกไบต์ทั้งที่ลายเหมือนเดิม)
+- ทำ (ถ้าผู้ใช้ต้องการ — เป็นการปรับพฤติกรรม ไม่ใช่บั๊กร้ายแรง): จำ "ตำแหน่ง undo ตอนบันทึกล่าสุด" ต่อเอกสาร แล้ว `Dirty` = ตำแหน่งปัจจุบัน ≠ ตำแหน่งนั้น; ต้องคิดกรณี `CancelLift`, undo ค่าเครื่อง, และตัด undo เก่าทิ้งเมื่อเกินจำนวน
+- เกี่ยวข้อง: ลายเกิน 1 ล้านช่องเก็บ undo ได้สูงสุด 5 ขั้นแบบสำเนาเต็ม (ลาย 16,384×65,535 = ~1 GB ต่อขั้น) — ยังไม่เคยลองกับลายขนาดสูงสุดจริง ให้ลองแล้วดูหน่วยความจำ
+
+#### A9. เรื่องโครงสร้าง (มีใน TODO ระยะ 4 อยู่แล้ว)
+
+- **ไม่มี CI** (ไม่มีโฟลเดอร์ `.github`) — รวมอยู่ในงาน L0 ข้างล่าง
+- [MainWindow.xaml.cs](../src/NtcWT.App/MainWindow.xaml.cs) ยาว 1,779 บรรทัด — การแยกโค้ดที่ไม่ใช่หน้าจอออก (งาน L1) จะลดขนาดไปเอง ไม่ต้องรื้อแยกต่างหาก
+- `Compile` Mode 1 ใช้ `Array.IndexOf(cCodes, code)` ต่อช่อง — ช้ากว่าที่ควรสำหรับลายใหญ่ (`MainWindow.Refresh` คอมไพล์ใหม่ทุกครั้งที่แก้ถ้า ≤ 400,000 ช่อง) ทำตาราง 256 ช่องครั้งเดียวได้ — ทำเฉพาะเมื่อวัดแล้วช้าจริง และต้องผ่าน byte-for-byte
+
+---
+
+### 11.B แผนเวอร์ชัน Linux
+
+#### B.0 ภาพรวมและการตัดสินใจ
+
+- WPF รันบน Linux ไม่ได้ → ต้องทำหน้าจอใหม่ทั้งชั้น `NtcWT.App`; `NtcWT.Core` (`net8.0`, ไม่มี UI, ไม่มี P/Invoke) ใช้ต่อได้ทั้งหมด
+- **ทางที่แนะนำ: Avalonia UI** — C#/XAML ใกล้ WPF ที่สุด, ได้ Windows + Linux (+ macOS) จากโค้ดชุดเดียว, มี `WriteableBitmap`/`RenderTargetBitmap`/`DispatcherTimer`/`StorageProvider` ที่ใช้แทนของ WPF ได้ตรงตัว
+  - ข้อแลก: ต้องใช้ NuGet package เป็นครั้งแรก (ขัดกับหลัก "ไม่มี NuGet ภายนอก" ใน §1) — ต้อง pin เวอร์ชัน และ build ต้องต่อเน็ตครั้งแรก (หรือเก็บ package cache ไว้)
+  - ใช้เวอร์ชัน stable ล่าสุด ณ วันเริ่ม — ตรวจเอกสาร Avalonia ตอนนั้น อย่าเชื่อชื่อ API ในไฟล์นี้โดยไม่ตรวจ
+- **ทางลัด: Wine** — รัน `NtcWT.exe` เดิมบน Linux โดยไม่แก้โค้ด ลองได้ใน 1 ชั่วโมง แต่ WPF บน Wine ไม่เสถียร (ฟอนต์ไทย, `dwmapi`, การเขียน USB) ใช้เป็นทางชั่วคราวเท่านั้น ไม่ควรส่งให้โรงงานใช้จริง
+- วางโปรเจกต์ใหม่ **คู่กับ** WPF (`src/NtcWT.Desktop`) ไม่ลบ WPF จนกว่าตัวใหม่ทำได้ครบและผ่านการลองใช้ — ระหว่างนั้น exe ที่ส่งโรงงานยังเป็นตัว WPF
+
+**คำตอบจากผู้ใช้ก่อนเริ่มระยะ L3 (2026-11-11):**
+
+1. **เครื่อง Linux ปลายทาง**: ตระกูล **Debian (`linux-x64`)** (รองรับ X11/Wayland ผ่าน Avalonia)
+2. **แนวทางโปรเจกต์/แพ็กเกจ/A8**: "เอาตามสมควร ที่แอปทั่วไปใช้กัน" →
+   - เก็บ `src/NtcWT.App` (WPF) ไว้คู่กันระหว่างทำ `src/NtcWT.Desktop` จนกว่าตัว Avalonia จะครบและผ่านการใช้งานจริง
+   - ยอมรับ NuGet (`Avalonia` stable) สำหรับ `src/NtcWT.Desktop`
+   - รูปแบบแจกจ่ายมาตรฐาน Linux (`tar.gz` พร้อม binary + `.desktop` + ไอคอน, และ/หรือ AppImage ใน L4)
+   - A8: Undo/Redo กลับถึงจุดที่บันทึกไว้ล่าสุดจะล้างสถานะ `Dirty` (พฤติกรรมมาตรฐานของโปรแกรมแก้ไขทั่วไป)
+
+#### L0. เตรียม (ทำก่อน ไม่ขึ้นกับคำตอบข้างบน)
+
+- [x] แก้ A1 (อยู่ใน Core ที่ทั้งสองหน้าจอใช้)
+- [ ] รันชุดทดสอบบน Linux จริง (WSL2 Ubuntu ก็พอ): `dotnet run --project tests/NtcWT.Tests` — เครื่องนี้ยังไม่มี distro Linux/WSL Ubuntu พร้อมใช้ (`docker-desktop Stopped`) จึงยังไม่ได้รันบน Linux จริง จุดที่ต้องตรวจบน Linux จริง: ตัวแบ่ง path ในเทสต์, ชื่อโฟลเดอร์ตัวอย่าง (`USER`/`WAC`), `IsProgramRunning`, culture/ปฏิทิน
+  - ไฟล์ตัวอย่างต้องก๊อปไปเอง (ไม่อยู่ใน repo) แล้วตั้ง `NTC_LEGACY_DIR` + `NTC_REQUIRE_SAMPLES=1`
+- [x] GitHub Actions ([.github/workflows/ci.yml](../.github/workflows/ci.yml)): matrix `windows-latest` + `ubuntu-latest` — build Core + Run Tests (ไม่ตั้ง `NTC_REQUIRE_SAMPLES=1` บน CI จึงรันเฉพาะเทสต์ Core/fuzz; Windows job build App + publish `NtcWT.exe` เป็น artifact `NtcWT-win-x64`) — **ยังไม่ได้ push รอผู้ใช้สั่ง**
+- [ ] (ไม่บังคับ) ลอง Wine กับ `dist\NtcWT.exe` ที่ publish ใหม่ เพื่อรู้ว่าใช้เป็นทางชั่วคราวได้แค่ไหน
+
+#### L1. ย้ายโค้ดที่ไม่ใช่หน้าจอออกจาก `NtcWT.App` ไป Core
+
+> **สถานะ 2026-11-11:** ย้ายชิ้นสำคัญครบแล้ว (`SafeFile`, `PatternFile.SaveToFile`, `PatternFile.IsMachineFriendlyFileName`, `SessionStore.RestoreOrphans`, `AppSettings`, `CrashLog`, `ImageCodecs.EncodePng`, `RemovableDrives`) พร้อมเทสต์ผ่านครบบน Windows — เหลือ `IPictureDecoder` (BMP/PCX/PNG/JPEG) ซึ่งยังไม่จำเป็นจนกว่าจะเริ่ม `NtcWT.Desktop` (L3)
+
+เป้าหมาย: ให้สองหน้าจอใช้ตรรกะเดียวกัน และเทสต์ได้ ทำบน Windows โดย WPF ยังทำงานเหมือนเดิมทุกขั้น (ย้ายทีละชิ้น → build → เทสต์ → `--screenshot`)
+
+| ชิ้น | อยู่ที่ไหนตอนนี้ | ย้ายเป็น | หมายเหตุ |
+|---|---|---|---|
+| เขียนไฟล์แบบตรวจแล้ว | `MainWindow.WriteVerified` ([MainWindow.xaml.cs:1305](../src/NtcWT.App/MainWindow.xaml.cs)) | `Core/SafeFile.WriteVerified(path, bytes)` | tmp + WriteThrough + `Flush(true)` + อ่านกลับ + `DecodeFile` + `File.Move`; รวมกับ `SessionStore.WriteDurably` ให้ใช้ตัวเขียนเดียว; เพิ่ม sync หลัง move สำหรับ Linux (L2.3) |
+| กฎชื่อไฟล์ USB | `MainWindow.ConfirmUsbFileName` (บรรทัด 1241) | `Core`: ฟังก์ชันล้วน "ชื่อนี้เครื่องทออ่านได้ไหม" (≤ 11 ตัว, ASCII) + `IRemovableDrives` | ส่วนถามผู้ใช้ยังอยู่ที่หน้าจอ |
+| ขั้นตอนบันทึก | `Save` / `SaveMachineFile` (บรรทัด ~1213–1300) | `Core`: clone settings → `NeedsDateStamp` → `Compile` → `WriteVerified` คืนผลลัพธ์ | Pre-flight dialog/ชื่อในเครื่อง ยังเป็นของหน้าจอ; `asCopy` ต้องคงพฤติกรรม |
+| รายการแท็บ + session | `MainWindow.Tabs.cs` (`DocTab`, `SaveSession`, `RestoreSession`) | `Core`: ตัวจัดการเอกสารหลายแท็บที่ไม่รู้จัก control | ส่วนสร้างปุ่มแท็บอยู่ที่หน้าจอ; แก้ catch ตาม A1 ไปพร้อมกัน |
+| ค่าตั้งโปรแกรม | `AppSettings.cs` | `Core/AppSettings` | ขนาดหน้าต่างเก็บเป็นตัวเลขธรรมดา (ไม่อ้าง type ของ WPF); ทำ A6 พร้อมกัน |
+| Crash log | `CrashLog.cs` | `Core/CrashLog` | |
+| เขียน PNG | `EncodePng` ใช้ `PngBitmapEncoder` ของ WPF | ตัวเข้ารหัส PNG ใน Core (zlib ผ่าน `System.IO.Compression.ZLibStream` + CRC32 เขียนเอง ~60 บรรทัด) หรือให้แต่ละหน้าจอใช้ของตัวเอง | เขียนเองได้เปรียบ: ไม่ขึ้นกับ UI, เทสต์ได้; ทำ A4 พร้อมกัน |
+| ถอดรูปนำเข้า | `DecodePicture` (บรรทัด 1033) + `PatternBrowser.cs:303` ใช้ WIC | interface `IPictureDecoder` (bytes → กว้าง, สูง, BGRA) | BMP/PCX ถอดใน Core ได้เองอยู่แล้ว; PNG/JPEG ใช้ของแต่ละหน้าจอ |
+
+ทุกชิ้นที่ย้ายต้องมีเทสต์ใน `tests/NtcWT.Tests` (โดยเฉพาะ `WriteVerified`: ไฟล์เดิมไม่พังเมื่อเขียนล้ม, ไม่มี `.tmp` ค้าง)
+
+#### L2. แก้จุดที่ผูกกับ Windows (รายการที่พบจากการค้นโค้ด 2026-11-11)
+
+**L2.1–L2.3 สถานะ 2026-11-11:** ย้าย `PathComparer`, `SystemRemovableDrives` (`/proc/mounts` + `/sys/block`), และ `SafeFile.WriteVerified` (`libc open`/`fsync`/`close` + อ่านกลับหลัง move บน Linux) เข้า Core แล้ว — **โค้ดส่วน Linux ยังไม่ได้ทดสอบบน Linux/USB จริง** และข้อความเตือน eject + บังคับชื่อตัวพิมพ์ใหญ่ 8.3 บน FAT ยังต้องทำในหน้าจอ Linux (`L3`) + ทดสอบเครื่องทอจริง
+
+**L2.1 การเทียบ path ไม่สนตัวพิมพ์** — บน Linux `a.md` กับ `A.MD` เป็นคนละไฟล์ จุดที่เทียบ "path เดียวกันไหม" ด้วย `OrdinalIgnoreCase`:
+
+- [MainWindow.Tabs.cs:174](../src/NtcWT.App/MainWindow.Tabs.cs) (เปิดซ้ำ = สลับแท็บ), [:294](../src/NtcWT.App/MainWindow.Tabs.cs) (`seenFiles` ตอนเปิดคืน)
+- [AppSettings.cs:65](../src/NtcWT.App/AppSettings.cs) (ไฟล์ล่าสุด)
+- [SessionStore.cs:75](../src/NtcWT.Core/SessionStore.cs), [:122](../src/NtcWT.Core/SessionStore.cs); [AutoSaveStore.cs:68](../src/NtcWT.Core/AutoSaveStore.cs)
+- ทำ: เพิ่ม `Core/PathComparer` (Windows = `OrdinalIgnoreCase`, อื่นๆ = `Ordinal`) แล้วใช้ทุกจุดข้างบน
+- **ไม่ต้องแก้**: การเทียบ**นามสกุล** (`.md`/`.wac`/`.pcx` — `MainWindow.xaml.cs:1213, 1264`, `PatternBrowser`) ต้องไม่สนตัวพิมพ์ต่อไปทุกระบบ (ไฟล์จากเครื่องทอเป็น `.MD` ตัวใหญ่); การเรียงชื่อใน `PatternBrowser.cs:146, 152`; `AutoSaveStore.cs:93, 105`
+
+**L2.2 หา USB** — [PatternBrowser.cs:111–116](../src/NtcWT.App/PatternBrowser.cs) และ [MainWindow.xaml.cs:1244](../src/NtcWT.App/MainWindow.xaml.cs) ใช้ `DriveInfo` + `DriveType.Removable`
+
+- บน Linux `DriveInfo.GetDrives()` คืน mount point ทั้งระบบ (รวม `/proc`, `/sys`, snap ฯลฯ) และ `DriveType` ของ USB ไม่น่าเชื่อถือ (**ต้องลองบนเครื่องจริง**)
+- ทำ: `IRemovableDrives` ใน Core — Windows ใช้ของเดิม; Linux อ่าน `/proc/mounts` เอาเฉพาะ mount ใต้ `/media/<user>/`, `/run/media/<user>/`, `/mnt/` แล้วยืนยันด้วย `/sys/block/<dev>/removable` = 1 ถ้าอ่านได้
+- รายการ "ไดรฟ์" ทางซ้ายของหน้าต่างเปิดไฟล์บน Linux: โฟลเดอร์บ้าน, เอกสาร, USB ที่เสียบอยู่ (ไม่มีตัวอักษรไดรฟ์)
+- `ConfirmUsbFileName` ต้องยังเตือนชื่อ > 11 ตัว/ไม่ใช่ ASCII เมื่อปลายทางเป็น USB
+
+**L2.3 บันทึกลง USB ให้ลงจริง** — สำคัญต่อหลัก "ไฟล์ผิดหนึ่งไบต์ = ผ้าเสีย"
+
+- `Flush(true)` บน Linux = `fsync` ของไฟล์ แต่การ rename (`File.Move`) อยู่ใน directory entry ที่ยังไม่ถูก sync และ USB แบบ vfat มักถูก mount แบบ async → ถอดทันทีหลัง "บันทึกแล้ว" ไฟล์อาจหายหรือเหลือ `.tmp`
+- ทำ: หลัง `File.Move` บนระบบที่ไม่ใช่ Windows ให้ sync โฟลเดอร์ปลายทาง (ทางเลือก: P/Invoke `open`+`fsync` กับ directory ผ่าน `libc`, หรือเรียก `sync -f <path>`) แล้ว**อ่านไฟล์ปลายทางกลับมาเทียบอีกครั้งหลัง move**; ข้อความหลังบันทึกลง USB บน Linux ต้องบอกให้ "นำอุปกรณ์ออกอย่างปลอดภัย (eject) ก่อนถอด"
+- **ชื่อไฟล์บน FAT**: เครื่องทออ่านชื่อ 8.3 ตัวพิมพ์ใหญ่ — บน Linux ชื่อที่ได้ขึ้นกับตัวเลือก mount ของ vfat (`shortname=`) ให้โปรแกรมบังคับชื่อไฟล์เป็นตัวพิมพ์ใหญ่ทั้งหมดเมื่อบันทึกลง USB แล้ว**ต้องลองกับเครื่องทอจริง** ว่าไฟล์ที่เขียนจาก Linux ถูกมองเห็นและอ่านได้ (เทียบกับ USB เดียวกันที่เขียนจาก Windows)
+- รายการนี้ต้องทำคู่กับ TODO ระยะ 1 (ทดสอบกับเครื่องทอจริง) — ซึ่งตัว Windows เองก็ยังไม่เคยทำ
+
+**L2.4 ฟอนต์และตัวอักษร**
+
+- [Theme.cs](../src/NtcWT.App/Theme.cs) ใช้ `Segoe UI, Leelawadee UI, Tahoma` และ `Cascadia Mono, Consolas` — ไม่มีบน Linux; เครื่อง Linux ที่ไม่ได้ลงฟอนต์ไทยจะเห็นเป็นกล่องสี่เหลี่ยมทั้งโปรแกรม
+- ทำ: แนบฟอนต์ไทยที่สัญญาอนุญาตเปิด (OFL) ไปกับโปรแกรมเป็น resource เช่น Noto Sans Thai หรือ Sarabun + ฟอนต์ความกว้างคงที่ 1 ตัว และใช้ชุดเดียวกันบน Windows ด้วยเพื่อให้หน้าตาเหมือนกัน; ตรวจสระ/วรรณยุกต์ซ้อน (เช่น "ที่", "น้ำ", "ปุ่ม") ว่าไม่ลอยหรือทับ
+- อีโมจิในหน้าจอ (`PatternBrowser`: 🔌 💽 📁, ⚠ และที่อื่น — ค้นด้วย regex ช่วง emoji ทั้ง `src/NtcWT.App`) → เปลี่ยนเป็นไอคอนวาดเองใน `Icons.cs` (มีระบบอยู่แล้ว) เพราะฟอนต์อีโมจิบน Linux ไม่แน่นอน
+
+**L2.5 อื่นๆ ที่ผูกกับ Windows**
+
+| ของ Windows | ที่ไหน | บน Avalonia/Linux |
+|---|---|---|
+| `dwmapi.dll` แถบชื่อหน้าต่างมืด | [Theme.cs:60](../src/NtcWT.App/Theme.cs) | ไม่ต้องมี (ใช้ `RequestedThemeVariant = Dark`); ถ้าเก็บ WPF ไว้ ให้ครอบด้วย `OperatingSystem.IsWindows()` |
+| `Microsoft.Win32.OpenFileDialog`/`SaveFileDialog`/`OpenFolderDialog` | `MainWindow.xaml.cs`, `PatternBrowser.cs:71`, `PatternOpenWindow.cs` | `TopLevel.StorageProvider` (เป็น async — โค้ดที่เรียก `ShowDialog` แล้วใช้ผลต่อทันทีต้องเปลี่ยนเป็น `await`) |
+| WIC `BitmapDecoder` (PNG/JPEG/GIF/TIFF/BMP) | `MainWindow.xaml.cs:1047`, `PatternBrowser.cs:303` | `Avalonia.Media.Imaging.Bitmap` (Skia) — เข้าใจว่า**ไม่รองรับ TIFF** (ยังไม่ได้ตรวจ) ถ้าใช่ต้องเอา TIFF ออกจากตัวกรองไฟล์ |
+| `PngBitmapEncoder` | `EncodePng`, `MainWindow.Screenshot.cs` | ตัวเข้ารหัสใน Core (L1) หรือ `Bitmap.Save` |
+| เคอร์เซอร์ `.cur` ในหน่วยความจำ | `HandCursors.cs` | `new Cursor(bitmap, hotspot)` |
+| `WriteableBitmap` + device pixel (`Dpi`) | `PatternCanvas.cs:474`, `PreviewPane.cs:65` | `WriteableBitmap.Lock()`; สเกลจอมาจาก `TopLevel.RenderScaling` — ระวังการแปลงพิกัดเมาส์ (กับดักเดิมใน §9) |
+| ปุ่มลัดจาก `Key` (virtual key) ทำงานทั้งแป้นไทย/อังกฤษ | `MainWindow.OnKey`, `OnTextInput` | **ต้องตรวจบน Linux กับแป้นไทย** — ถ้า `Key` เปลี่ยนตามภาษาแป้น ให้ใช้ `PhysicalKey`; ตัวเลขเลือกสียังต้องรับทั้ง key และ text input |
+| `Process.ProcessName` | [AutoSaveStore.cs:105](../src/NtcWT.Core/AutoSaveStore.cs) | ใช้ได้ถ้ารันผ่าน apphost (`./NtcWT`) — ถ้ารัน `dotnet NtcWT.dll` ชื่อจะเป็น `dotnet` (กับดักเดียวกับ harness ใน §6); ตัว WPF กับตัว Avalonia ถ้าชื่อโปรเซสต่างกันจะมองอีกตัวว่า "ไม่ได้ทำงาน" แล้วรับ session ไป → ให้ชื่อ executable เดียวกัน หรือแยกโฟลเดอร์ข้อมูล |
+| `%LOCALAPPDATA%\NtcWT` | `SessionStore`, `AutoSaveStore`, `PatternTile`, `AppSettings`, `CrashLog` | `SpecialFolder.LocalApplicationData` บน Linux = `~/.local/share` (หรือ `$XDG_DATA_HOME`) — ใช้ได้เลย แก้ข้อความ/เอกสารที่เขียน path แบบ Windows |
+| `SpecialFolder.MyPictures`/`MyDocuments` | `MainWindow.xaml.cs:1024, 1063, 1114` | บน Linux อาจคืนค่าว่างถ้าไม่มี XDG user dirs → ถ้าว่างให้ใช้โฟลเดอร์บ้าน |
+| ผูกนามสกุล `.md` | (Explorer) | บน Linux `.md` = Markdown — **อย่าผูกด้วยนามสกุล**; ถ้าจะผูก ใช้ MIME type ที่ตรวจจากเนื้อไฟล์ (`@SUBPTKF` ที่ offset 0x100) |
+| `App.xaml` 718 บรรทัด (template ของทุก control) | `App.xaml` | ต้องเขียนใหม่ — เริ่มจาก Fluent theme โหมดมืดของ Avalonia แล้วทับสีจาก `Theme.cs` (สีอยู่ที่เดียวอยู่แล้ว); ไม่ต้องลอกทีละ template |
+| `Msg.cs` แทน `MessageBox`, `App.OnUnhandled` ใช้ `MessageBox` ของระบบ | `Msg.cs`, `App.xaml.cs` | Avalonia ไม่มี MessageBox ในตัว — ใช้หน้าต่าง `Msg` ของเราเองทุกที่ |
+
+#### L3. โปรเจกต์ `src/NtcWT.Desktop` (Avalonia) — พอร์ตตามลำดับ
+
+แต่ละขั้นจบเมื่อ build ผ่านทั้ง Windows และ Linux และลองใช้ขั้นนั้นได้จริง
+
+1. **โครง**: โปรเจกต์ `net8.0` + Avalonia, อ้าง `NtcWT.Core`, หน้าต่างเปล่าธีมมืด + ฟอนต์ไทยที่แนบ, `Theme` (สี) ใช้ร่วม
+2. **กระดานวาด**: `PatternCanvas` (render ลง `WriteableBitmap`, ซูม `ZoomLevels`, เลื่อน, เส้นตาราง, รอยต่อ) + `RulerControl` — ส่วน render เป็นการเขียนพิกเซลล้วน ย้ายได้เกือบตรงตัว; ส่วนเมาส์/capture (`OnLostMouseCapture` → `PointerCaptureLost`) ต้องเขียนใหม่และเป็นจุดเสี่ยงบั๊กมากที่สุด (ดูประวัติ 1.4.1–1.4.2 ใน §6)
+3. **เครื่องมือวาดทั้งหมด**: ดินสอ/ยางลบ/Dither/เส้น/รูปทรงคลิก 2 ครั้ง/เทสี/ดูดสี/เลือกบล็อก + จุดจับ 8 จุด/ย้าย/บล็อกลอย — ตรรกะอยู่ใน `Editor` (Core) แล้ว เหลือส่วนโต้ตอบ
+4. **หน้าต่างหลัก**: เมนู, แถบเครื่องมือ (`ToolGroups`), แถบตัวเลือก, ถาดสี + ปุ่ม MISS, แผงขวา (`PreviewPane`, ข้อมูลลาย), แถบสถานะ, ปุ่มลัด (`OnKey`), `ShowToast`
+5. **ไฟล์**: เปิด/บันทึก/บันทึกเป็น/ส่งออก ผ่านโค้ดร่วมจาก L1, ลากวางไฟล์, ไฟล์ล่าสุด
+6. **แท็บ + session** (โค้ดร่วมจาก L1) — ลอง kill แล้วเปิดคืนบน Linux
+7. **หน้าต่างย่อย**: F2 `MachineWindow`, F3 `FeederWindow`, F4 `PreflightWindow`, `SizeDialog`, `HeaderNameDialog`, `ImportImageDialog`, `TextDialog`, `ListDialog`, `Msg` — ใน WPF สร้างด้วยโค้ด (ไม่ใช่ XAML) จึงแปลงทีละบรรทัดได้
+8. **เปิดไฟล์แบบมีภาพย่อย**: `PatternBrowser` + `PatternOpenWindow` (ใช้ `IRemovableDrives` จาก L2.2)
+9. **หน้าแรก** `HomeScreen`, แถบลวดลาย (`PatternTileLibrary`), จำ layout, `--screenshot`, crash handler (`App.OnUnhandled` + `EmergencyBackup`)
+
+วิธีตรวจความครบ: ไล่รายการคำสั่งในเมนูและปุ่มลัดของตัว WPF ทีละข้อ (`MainWindow.xaml` + `OnKey`) ทำเป็นตารางเทียบสองตัว
+
+#### L4. แพ็กเกจ
+
+- `dotnet publish src/NtcWT.Desktop -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true` (ARM: `linux-arm64`) — ตรวจขนาดและว่ารันบนเครื่องที่ไม่มี .NET ได้
+- ไฟล์ที่ต้องมี: executable, ไอคอน PNG, `ntcwt.desktop`, ฟอนต์ (ถ้าไม่ฝังใน assembly), คู่มือสั้นภาษาไทย (วิธีเปิด, วิธี eject USB)
+- AppImage หรือ tar.gz ตามคำตอบผู้ใช้; ไลบรารีระบบที่ Avalonia/Skia ต้องใช้บน Linux (เช่น fontconfig, X11 libs) — ตรวจกับ distro ปลายทางจริงบนเครื่องที่ลงใหม่ๆ
+- เลขเวอร์ชัน: ใช้ `<Version>` เดียวกันทั้งสองตัว (ย้ายไป `Directory.Build.props`) และแสดงว่าเป็นตัว Linux/Windows ในหน้า "เกี่ยวกับ"
+- CI: เพิ่ม job publish ทั้ง `win-x64` และ `linux-x64` เป็น artifact
+
+#### L5. ตรวจรับ (ต้องผ่านก่อนส่งให้ใช้จริง)
+
+- [ ] ชุดทดสอบผ่านบน Linux พร้อมไฟล์ตัวอย่าง: `0 failed, 0 skipped`
+- [ ] เปิดไฟล์ตัวอย่างทั้ง 10 ไฟล์ (สำเนา) บน Linux → บันทึกโดยไม่แก้ → ต้องตรงกับต้นฉบับทุกไบต์
+- [ ] ลายใหม่เดียวกัน (ค่าเครื่องเดียวกัน) บันทึกจากตัว Windows และตัว Linux → ไฟล์ต้องตรงกันทุกไบต์ (ยกเว้นวันที่ถ้าทำคนละวัน — ทำวันเดียวกัน)
+- [ ] ข้อความไทยทุกหน้าจออ่านได้ ไม่ถูกตัด บนเครื่อง Linux ที่**ไม่ได้ลงฟอนต์ไทย**
+- [ ] ปุ่มลัดทั้งหมดทำงานทั้งแป้นไทยและอังกฤษ
+- [ ] บันทึกลง USB (FAT) จาก Linux → eject → เสียบ Windows: ชื่อไฟล์ตัวพิมพ์ใหญ่ 8.3, เนื้อไฟล์ตรงทุกไบต์, ไม่มี `.tmp` ค้าง
+- [ ] USB เดียวกันเข้าเครื่องทอจริง: เครื่องเห็นไฟล์และถักได้ (รวมกับ TODO ระยะ 1)
+- [ ] kill โปรแกรม (`kill -9`) ระหว่างมีงานค้าง → เปิดใหม่ งานกลับมาครบ; เปิด 2 หน้าต่างแล้ว kill ตัวเดียว → อีกตัวไม่ถูกแย่ง session
+- [ ] จอ HiDPI/สเกล 125–200%: เส้นตารางคม, พิกัดเมาส์ตรงเข็ม
+
+#### ประมาณขนาดงาน (ประเมินจากจำนวนโค้ด ไม่ใช่คำมั่น)
+
+`NtcWT.App` มี ~20 ไฟล์ โดย `MainWindow.xaml.cs` 1,779 บรรทัด + `App.xaml` 718 บรรทัด + `PatternCanvas`/`Dialogs`/`PatternBrowser` ขนาดใหญ่ — L0–L2 เป็นงานเล็กถึงกลาง ทำบน Windows ได้ทั้งหมด; L3 คืองานส่วนใหญ่ (เขียนชั้นหน้าจอใหม่ทั้งชั้น); L5 ต้องมีเครื่อง Linux จริง + USB + เครื่องทอ
+
+---
+
+### 11.C ลำดับงานที่แนะนำ (รวมทุกอย่าง)
+
+1. **A1** (เทสต์ → แก้ Core → แก้ catch ใน `RestoreSession`) แล้ว **A5, A6** (เล็ก ทำพร้อมกันได้)
+2. **A2** publish `dist\NtcWT.exe` ใหม่ (เพิ่มเลขเวอร์ชันถ้าส่งโรงงาน)
+3. **L0**: รันเทสต์บน Linux/WSL + ตั้ง CI
+4. **A3, A4, A7** (วัด/ทำซ้ำก่อนแก้)
+5. ถามผู้ใช้ 4 ข้อใน B.0 — ระหว่างรอทำ **L1** และ **L2.1** ได้ (ไม่ขึ้นกับคำตอบ)
+6. **L2 → L3 → L4 → L5**
+7. ตลอดเวลา: **TODO ระยะ 1 (ทดสอบกับเครื่องทอจริง) ยังเป็นความเสี่ยงใหญ่ที่สุดของโปรเจกต์** — ถ้ามีโอกาสเข้าโรงงานให้ทำก่อนทุกอย่างในหัวข้อนี้
+
+งานค้างเดิมที่ไม่เกี่ยวกับรีวิวรอบนี้ (ลองด้วยมือหลายรายการ, เกณฑ์ด้ายลอยปรับได้, ไม้บรรทัดหลังรอยต่อ, ธีมสว่าง ฯลฯ) ยังอยู่ใน [TODO.md](../TODO.md) ครบ ไม่ได้ย้ายมาที่นี่

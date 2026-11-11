@@ -27,7 +27,10 @@ public sealed class Design(int width, int height, byte[] cells)
 
     public static Design Blank(int width, int height, byte fill = Palette.Miss)
     {
-        var cells = new byte[width * height];
+        long count = (long)width * height;
+        if (width <= 0 || height <= 0 || width > MdCodec.MaxWidth || height > MdCodec.MaxHeight || count > int.MaxValue)
+            throw new MdFormatException($"Pattern dimensions {width}×{height} are outside the supported 1..{MdCodec.MaxWidth} × 1..{MdCodec.MaxHeight} range");
+        var cells = new byte[(int)count];
         Array.Fill(cells, fill);
         return new Design(width, height, cells);
     }
@@ -54,6 +57,8 @@ public sealed class MdFormatException(string message) : Exception(message);
 public static class MdCodec
 {
     public const int HeaderSize = 0x400;
+    public const int MaxWidth = 16384;
+    public const int MaxHeight = 65535;
 
     // Proven via NtcMach.exe FUN_00420ee0 and Wt_dvc.dat CFG[52..83]
     public static readonly byte[] ColorTable = BuildTable([0, 8, 4, 12, 9, 7, 14, 3, 5, 2, 1, 6, 10, 11, 13, 15]);
@@ -115,12 +120,17 @@ public static class MdCodec
     static int ParseLeadingInt(string s)
     {
         s = s.Trim();
-        int n = 0, i = 0;
+        long n = 0;
+        int i = 0;
         bool neg = i < s.Length && s[i] == '-';
         if (neg) i++;
         int start = i;
-        while (i < s.Length && char.IsAsciiDigit(s[i])) n = n * 10 + (s[i++] - '0');
-        return i == start ? 0 : (neg ? -n : n);
+        while (i < s.Length && char.IsAsciiDigit(s[i]))
+        {
+            n = n * 10 + (s[i++] - '0');
+            if (n > int.MaxValue) return neg ? int.MinValue : int.MaxValue;
+        }
+        return i == start ? 0 : (int)(neg ? -n : n);
     }
 
     // ---- header ---------------------------------------------------------------------------
@@ -388,7 +398,8 @@ public static class MdCodec
         if (sub != "@SUBPTKF" && prefix != "@HDR  3J") throw new MdFormatException("Unsupported MD header variant");
         int width = ReadU16LE(header, 0x34);
         int height = ReadU16LE(header, 0x36) + 1;
-        if (width == 0) throw new MdFormatException("Header gives a storage width of 0");
+        if (width <= 0 || width > MaxWidth || height <= 0 || height > MaxHeight)
+            throw new MdFormatException($"Header size {width}×{height} is outside the supported 1..{MaxWidth} × 1..{MaxHeight} range");
         // The longest token (1E hi lo v, 4 bytes) yields 65,535 cells, so a payload this size can't fill more than
         // this; a damaged header asking for more would otherwise allocate gigabytes (or overflow) before failing.
         long cellCount = (long)width * height;
@@ -509,13 +520,14 @@ public static class MdCodec
         if (mode == 1)
         {
             int lh = Or(s.LogicalHeight, raster.Height / fCnt);
+            if (lw <= 0 || lw > MaxWidth || lh <= 0 || lh > MaxHeight || lw > raster.Width || (long)lh * fCnt > raster.Height)
+                throw new MdFormatException($"Logical size {lw}×{lh} ({fCnt} feeders) does not fit inside {raster.Width}×{raster.Height} storage");
             var d = Design.Blank(lw, lh);
-            for (int sy = 0; sy < Math.Min(raster.Height, lh * fCnt); sy++)
+            long maxSy = Math.Min(raster.Height, (long)lh * fCnt);
+            for (int sy = 0; sy < maxSy; sy++)
             {
                 int ly = sy / fCnt;
                 int row = sy * raster.Width;
-                // A header can claim a logical width beyond the stored row (damaged file): read only what is stored;
-                // the compile-again check in PatternFile.Open then falls back to raw rows.
                 for (int sx = 0; sx < Math.Min(lw, raster.Width); sx++)
                 {
                     byte code = raster.Cells[row + sx];
@@ -526,6 +538,8 @@ public static class MdCodec
         }
         else
         {
+            if (lw <= 0 || lw > MaxWidth || lw > raster.Width)
+                throw new MdFormatException($"Logical width {lw} does not fit inside {raster.Width} storage");
             // Mode 2/3 storage rows are already one row per feeder pass (H-13A.MD alternates knit and tuck
             // rows), so every row is kept; dropping rows would lose the tuck passes.
             var d = Design.Blank(lw, raster.Height);
@@ -580,16 +594,32 @@ public static class MdCodec
     /// </summary>
     public static CompiledPattern Compile(Design design, MdSettings settings)
     {
+        if (design.Width <= 0 || design.Height <= 0 || design.Width > MaxWidth || design.Height > MaxHeight)
+            throw new MdFormatException($"Pattern size {design.Width}×{design.Height} exceeds the supported 1..{MaxWidth} × 1..{MaxHeight} limit");
         int mode = Or(settings.Mode, 1);
         int feederCount = Math.Max(1, settings.FeederCount);
         int rowsPerDesignRow = mode == 1 ? feederCount : 1;
         int storageWidth = CalcStorageWidth(design.Width);
-        int storageHeight = design.Height * rowsPerDesignRow;
-        if (storageHeight > 65536) throw new MdFormatException($"Storage height {storageHeight} exceeds the 16-bit header limit");
+        long storageHeightLong = (long)design.Height * rowsPerDesignRow;
+        if (storageHeightLong <= 0 || storageHeightLong > MaxHeight)
+            throw new MdFormatException($"Storage height {storageHeightLong} exceeds the {MaxHeight}-row header limit");
+        int storageHeight = (int)storageHeightLong;
 
         var cells = new byte[storageWidth * storageHeight];
         Array.Fill(cells, Palette.Miss);
-        var cCodes = CTableCodes(settings);
+        byte[][]? feederMaps = null;
+        byte[]? emptyFeederMap = null;
+        if (mode == 1)
+        {
+            int maskCount = Math.Min(feederCount, Math.Max(settings.KnitMasks.Length, settings.TuckMasks.Length));
+            feederMaps = new byte[maskCount][];
+            for (int f = 0; f < maskCount; f++) feederMaps[f] = Mode1FeederMap(settings, f);
+            if (feederCount > maskCount)
+            {
+                emptyFeederMap = new byte[256];
+                Array.Fill(emptyFeederMap, Palette.Miss);
+            }
+        }
 
         int outRow = 0;
         for (int ly = 0; ly < design.Height; ly++)
@@ -598,22 +628,16 @@ public static class MdCodec
             for (int f = 0; f < rowsPerDesignRow; f++, outRow++)
             {
                 int dst = outRow * storageWidth;
-                uint km = f < settings.KnitMasks.Length ? settings.KnitMasks[f] : 0;
-                uint tm = f < settings.TuckMasks.Length ? settings.TuckMasks[f] : 0;
-                for (int lx = 0; lx < design.Width; lx++)
+                if (mode == 1)
                 {
-                    byte code = design.Cells[src + lx];
-                    if (mode == 1)
-                    {
-                        int bitIdx = Array.IndexOf(cCodes, code);
-                        uint bit = bitIdx >= 0 ? 1u << bitIdx : 0;
-                        if ((km & bit) == 0)
-                        {
-                            if ((tm & bit) == 0) code = Palette.Miss;
-                            else if (code < 8 || code > 14) code = Palette.Tuck;
-                        }
-                    }
-                    cells[dst + design.Width - 1 - lx] = code;
+                    byte[] map = f < feederMaps!.Length ? feederMaps[f] : emptyFeederMap!;
+                    for (int lx = 0; lx < design.Width; lx++)
+                        cells[dst + design.Width - 1 - lx] = map[design.Cells[src + lx]];
+                }
+                else
+                {
+                    for (int lx = 0; lx < design.Width; lx++)
+                        cells[dst + design.Width - 1 - lx] = design.Cells[src + lx];
                 }
             }
         }

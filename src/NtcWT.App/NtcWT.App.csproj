@@ -11,8 +11,7 @@
     <RootNamespace>NtcWT.App</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>NtcWT Pattern Studio</Product>
-    <!-- Raise with every build handed to the factory: About and the start page show it, so a report names the exe -->
-    <Version>1.4.2</Version>
+    <!-- Shared <Version> lives in root Directory.Build.props (raise on every factory build) -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
