@@ -168,6 +168,13 @@ public partial class MainWindow : Window
 
         PreviewHost.Child = preview;
         preview.SizeChanged += (_, _) => RefreshPreview();
+        // Dragged to a monitor with another scale (e.g. laptop 150% → external 100%): the size in DIPs may not change,
+        // but the board and preview bitmaps must be redrawn at the new pixel count or the mouse no longer lines up.
+        ScalingChanged += (_, _) =>
+        {
+            canvas.Render();
+            RefreshPreview();
+        };
         PreviewPanel.PropertyChanged += (_, e) =>
         {
             if (e.Property == Expander.IsExpandedProperty && windowLoaded) RefreshPreview();
