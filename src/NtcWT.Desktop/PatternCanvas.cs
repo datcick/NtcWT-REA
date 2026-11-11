@@ -523,7 +523,10 @@ public sealed class PatternCanvas : Control, ICustomHitTest
         if (bitmap == null || bitmap.PixelSize.Width != vw || bitmap.PixelSize.Height != vh)
         {
             bitmap?.Dispose();
-            bitmap = new WriteableBitmap(new PixelSize(vw, vh), new Vector(96 * Dpi, 96 * Dpi), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            // One bitmap pixel per screen pixel, but 96 DPI on purpose: DrawImage(bitmap, rect) reads the source size in
+            // DIPs, so a bitmap at 96 × scale DPI would be cropped to its top-left 1/scale and magnified — at 125%/150%
+            // Windows scaling the board then drifted away from the mouse (shapes, selection, ruler).
+            bitmap = new WriteableBitmap(new PixelSize(vw, vh), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
             pixels = new int[vw * vh];
         }
 
