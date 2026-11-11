@@ -243,6 +243,13 @@
             <Setter Property="CornerRadius" Value="5" />
         </Style>
 
+        <!-- TabItem (Fluent default header is 24 px — far larger than the rest of the program) -->
+        <Style Selector="TabItem">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="10,4" />
+        </Style>
+
         <!-- ToolTip -->
         <Style Selector="ToolTip">
             <Setter Property="FontFamily" Value="{x:Static local:AppTheme.UiFont}" />

@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <!-- Single version shared across Core, WPF App, and cross-platform Desktop App -->
-    <Version>1.4.3</Version>
+    <!-- Single version shared across Core and the Avalonia app (Windows + Linux) -->
+    <Version>1.5.0</Version>
   </PropertyGroup>
 </Project>

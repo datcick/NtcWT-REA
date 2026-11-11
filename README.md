@@ -1,14 +1,16 @@
-# NtcWT Pattern Studio สำหรับ Windows
+# NtcWT Pattern Studio สำหรับ Windows และ Linux
 
-โปรแกรม Windows แบบ native (C# / WPF, .NET 8) สำหรับออกแบบลายและบันทึกไฟล์ `.MD` / `.WAC` ให้เครื่องทอ PaiLung NTC
-เปิดได้ด้วยไฟล์ `NtcWT.exe` ไฟล์เดียว ไม่ต้องลง Python, Node.js หรือ .NET เพิ่ม
+โปรแกรมสำหรับออกแบบลายและบันทึกไฟล์ `.MD` / `.WAC` ให้เครื่องทอ PaiLung NTC (C# / Avalonia UI, .NET 8) — โค้ดชุดเดียว ใช้ได้ทั้ง Windows x64 และ Linux x64 (Debian/Ubuntu)
+Windows: เปิดด้วยไฟล์ `NtcWT.exe` ไฟล์เดียว • Linux: แตก `NtcWT-linux-x64.tar.gz` แล้วรัน `./install.sh` — ไม่ต้องลง Python, Node.js หรือ .NET เพิ่ม
+
+ตั้งแต่ 1.5.0 ตัว Windows ใช้หน้าจอชุดเดียวกับ Linux (Avalonia) แทนตัว WPF เดิม — ตัว WPF ดูย้อนหลังได้ใน git ที่ `cc12958` (`src/NtcWT.App`)
 
 > **ผู้พัฒนาที่รับงานต่อ (คนหรือ AI): อ่าน [docs/HANDOFF.md](docs/HANDOFF.md) ก่อน** — โครงสร้างโค้ด, รูปแบบไฟล์ .MD, การตัดสินใจสำคัญ, ประวัติการแก้ไข และสิ่งที่ยังไม่ได้ยืนยัน  
 > **บันทึกการแก้ไขและรายละเอียดงาน UX/UI ล่าสุด**: ดูได้ที่ [CHANGELOG.md](CHANGELOG.md) เทียบกับคำสั่งต้นฉบับเดิม
 
 ## ใช้งาน
 
-ดับเบิลคลิก `dist\NtcWT.exe` หรือลากไฟล์ `.MD` มาวางบน `NtcWT.exe` เพื่อเปิดไฟล์นั้นทันที
+ดับเบิลคลิก `NtcWT.exe` (Linux: เมนูโปรแกรม "NtcWT Pattern Studio" หรือ `./NtcWT`) หรือลากไฟล์ `.MD` มาวางบน `NtcWT.exe` เพื่อเปิดไฟล์นั้นทันที
 
 | เมนู / ปุ่ม | ทำอะไร |
 |---|---|
@@ -113,16 +115,18 @@ Mode 2 ถือว่า 1 แถวที่วาด = 1 แถวของ�
 
 ```powershell
 dotnet run --project tests/NtcWT.Tests          # ชุดทดสอบ (ใช้ไฟล์ตัวอย่างใน PaiLung NtcWT\ ที่ git ignore ไว้ หรือ NTC_LEGACY_DIR)
-dotnet run --project src/NtcWT.App              # เปิดโปรแกรมแบบ debug
-dotnet publish src/NtcWT.App -c Release -r win-x64 --self-contained true `
+dotnet run --project src/NtcWT.Desktop          # เปิดโปรแกรมแบบ debug (Windows หรือ Linux)
+dotnet publish src/NtcWT.Desktop -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:EnableCompressionInSingleFile=true -o dist  # สร้าง dist\NtcWT.exe ไฟล์เดียว
+  -p:EnableCompressionInSingleFile=true -o dist/win-x64  # สร้าง dist/win-x64/NtcWT.exe ไฟล์เดียว (สร้างจากเครื่อง Linux ได้)
+sh packaging/linux/make-tarball.sh               # Linux: สร้าง dist/NtcWT-linux-x64.tar.gz
 ```
 
 | โฟลเดอร์ | เนื้อหา |
 |---|---|
 | `src/NtcWT.Core` | ตัวเข้ารหัส `.MD`, คอมไพเลอร์ Mode 1/2/3, ตัวตรวจสอบ, BMP/PCX, จานสี 16 สี, `Editor` (การวาด/เท/undo — มีเทสต์), ลวดลาย |
-| `src/NtcWT.App` | หน้าจอ WPF: กระดานวาด, หน้าต่างตั้งค่าเครื่อง, ตาราง Feeder, หน้าต่างเปิดไฟล์แบบมีภาพย่อย |
+| `src/NtcWT.Desktop` | หน้าจอ (Avalonia, Windows + Linux): กระดานวาด, หน้าต่างตั้งค่าเครื่อง, ตาราง Feeder, หน้าต่างเปิดไฟล์แบบมีภาพย่อย |
+| `packaging/linux` | สคริปต์สร้าง `tar.gz` + `install.sh` + `.desktop` สำหรับ Linux |
 | `tests/NtcWT.Tests` | ชุดทดสอบแบบไม่ต้องลงแพ็กเกจเพิ่ม (exit code 1 เมื่อไม่ผ่าน) |
 | `docs/` | เอกสาร reverse engineering: โครงสร้างไฟล์ .MD/.WAC, ค่าตั้งเครื่อง, ผลทดสอบ, ขอบเขตไฟล์ที่นำขึ้น repo |
 | `TODO.md` | งานที่เหลือ |

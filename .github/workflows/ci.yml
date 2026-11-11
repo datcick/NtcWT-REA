@@ -30,45 +30,35 @@ jobs:
       - name: Run NtcWT.Tests
         run: dotnet run --project tests/NtcWT.Tests -c Release
 
-      - name: Build NtcWT.Desktop (Avalonia)
+      - name: Build NtcWT.Desktop
         run: dotnet build src/NtcWT.Desktop/NtcWT.Desktop.csproj -c Release
 
-      - name: Build NtcWT.App (WPF, Windows)
-        if: runner.os == 'Windows'
-        run: dotnet build src/NtcWT.App/NtcWT.App.csproj -c Release
-
-      - name: Publish single-file Windows exe (WPF)
+      - name: Publish single-file Windows exe
         if: runner.os == 'Windows'
         run: >
-          dotnet publish src/NtcWT.App/NtcWT.App.csproj -c Release -r win-x64
+          dotnet publish src/NtcWT.Desktop/NtcWT.Desktop.csproj -c Release -r win-x64
           --self-contained true
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:EnableCompressionInSingleFile=true
-          -o dist
+          -o dist/win-x64
 
       - name: Upload Windows artifact
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: NtcWT-win-x64
-          path: dist/NtcWT.exe
+          path: dist/win-x64/NtcWT.exe
           retention-days: 14
 
-      - name: Publish single-file Linux binary (Avalonia)
+      - name: Package Linux tar.gz
         if: runner.os == 'Linux'
-        run: >
-          dotnet publish src/NtcWT.Desktop/NtcWT.Desktop.csproj -c Release -r linux-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true
-          -o dist/linux-x64
+        run: sh packaging/linux/make-tarball.sh
 
       - name: Upload Linux artifact
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: NtcWT-linux-x64
-          path: dist/linux-x64/NtcWT
+          path: dist/NtcWT-linux-x64.tar.gz
           retention-days: 14

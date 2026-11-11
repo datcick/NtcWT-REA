@@ -55,7 +55,7 @@
                     <MenuItem Header="มุมมอง">
                         <MenuItem Header="ขยาย" Click="OnZoomIn" />
                         <MenuItem Header="ย่อ" Click="OnZoomOut" />
-                        <MenuItem Header="พอดีหน้าจอ" InputGesture="D0" Click="OnFit" />
+                        <MenuItem Header="พอดีหน้าจอ (0)" Click="OnFit" />
                         <MenuItem Header="จัดกึ่งกลาง" Click="OnCenter" />
                         <Separator />
                         <MenuItem x:Name="MenuRuler" Header="ไม้บรรทัดเข็ม/แถว" ToggleType="CheckBox" IsChecked="True" />

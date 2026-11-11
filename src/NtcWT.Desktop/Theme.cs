@@ -16,7 +16,7 @@ public static class AppTheme
     static ImmutableSolidColorBrush B(uint rgb, byte alpha = 0xFF) =>
         new(C(rgb, alpha));
 
-    // Surfaces, darkest to lightest (identical palette to NtcWT.App)
+    // Surfaces, darkest to lightest
     public static readonly ImmutableSolidColorBrush Back = B(0x18181B);        // around the pattern
     public static readonly ImmutableSolidColorBrush Input = B(0x1C1C20);       // text boxes, lists
     public static readonly ImmutableSolidColorBrush Panel = B(0x232327);       // side panels, dialogs

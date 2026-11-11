@@ -1,6 +1,7 @@
 # ส่งต่องาน: NtcWT Pattern Studio (Windows / Linux)
 
 เอกสารนี้สำหรับผู้พัฒนา (คนหรือ AI) ที่จะรับงานต่อ อ่านไฟล์นี้ก่อนแก้โค้ด
+**อัปเดต 2026-11-11 (1.5.0, branch `avalonia-only`): หน้าจอเหลือชุดเดียว** — ลบตัว WPF (`src/NtcWT.App`) แล้ว ตัว Windows `NtcWT.exe` และ Linux สร้างจาก `src/NtcWT.Desktop` (Avalonia) — ดู §11.D D.6; ข้อความด้านล่างที่พูดถึง WPF/`src/NtcWT.App` เป็นประวัติ (โค้ดเดิมดูได้ที่ `cc12958`)
 **อ่านก่อน — งานถัดไปอยู่ที่ §11.D (ผลตรวจรอบสอง 2026-11-11 + แผนแก้ไข R1–R7):** ตัว Avalonia ใช้งานได้บน Windows (ทดสอบจำลองเมาส์/คีย์บอร์ด 44 ข้อผ่าน) แต่ยังไม่มีเทสต์ใน repo, ยังไม่เคยรันบน Linux และ `src/NtcWT.Desktop` ยังไม่ได้ commit
 **อัปเดต 2026-11-11 (1.4.3):** แก้ไข A1–A9 ครบแล้ว (รวม A8 Undo กลับจุดบันทึกล่าสุดล้างสถานะ `Dirty`) และย้ายโค้ดที่ไม่ใช่ UI ไป Core พร้อมรองรับ path/USB/directory sync สำหรับ Linux (L1, L2.1–L2.3), สร้าง `src/NtcWT.Desktop` (Avalonia UI `11.3.23` สำหรับ Debian `linux-x64` + Windows) ครบตามรายการ L3 พร้อม `0 Warning(s), 0 Error(s)`, publish single-file `linux-x64` ELF (`NtcWT`) ผ่านบน Windows cross-compile + `--screenshot` หน้าแรกและกระดาน `0.MD` บน Windows, และอัปเดต [.github/workflows/ci.yml](../.github/workflows/ci.yml) ให้ build + publish ทั้ง `win-x64` (WPF) และ `linux-x64` (Avalonia) — รายละเอียดและรายการที่ยังต้องลองบน Debian x64 + เครื่องทอจริงดู [§11](#11-งานที่ต้องทำต่อ-รีวิว-2026-11-11--แผนเวอร์ชัน-linux)
 สถานะ ณ 2026-11-04: merge `windows-app` เข้า **`main`** แล้ว (fast-forward, ผู้ใช้อนุมัติ) — ทั้งสอง branch มีแต่ตัว Windows native; remote คือ `origin` = github.com/datcick/NtcWT — ตรวจ `git status` ว่า branch ตรงกับ origin หรือยัง
@@ -12,11 +13,11 @@
 
 ## 1. โปรเจกต์นี้คืออะไร
 
-โปรแกรม Windows สำหรับออกแบบลายผ้าและบันทึกเป็นไฟล์ `.MD` / `.WAC` ให้เครื่องทอวงกลม PaiLung NTC อ่านจาก USB
+โปรแกรม Windows / Linux สำหรับออกแบบลายผ้าและบันทึกเป็นไฟล์ `.MD` / `.WAC` ให้เครื่องทอวงกลม PaiLung NTC อ่านจาก USB
 แทนโปรแกรมเดิมของผู้ผลิต (`NtcMach.exe`) ที่เก่ามาก รูปแบบไฟล์ได้มาจากการ reverse engineer (`NtcMach.exe`, `NTCDLLM.DLL`, `Wt_dvc.dat`) — รายละเอียดใน [pattern-layout-notes.md](pattern-layout-notes.md) และ [machine-settings-map.md](machine-settings-map.md)
 
-- ภาษา/เฟรมเวิร์ก: C# 12, .NET 8, WPF — ไม่มี NuGet package ภายนอกเลย
-- ผลลัพธ์: `dist\NtcWT.exe` ไฟล์เดียว (self-contained ~70 MB) ไม่ต้องลงอะไรที่เครื่องปลายทาง
+- ภาษา/เฟรมเวิร์ก: C# 12, .NET 8, Avalonia UI 11.3.23 (NuGet ภายนอกมีแค่ Avalonia; Core และชุดทดสอบไม่มี package ภายนอก)
+- ผลลัพธ์: Windows `dist/win-x64/NtcWT.exe` ไฟล์เดียว (self-contained) และ Linux `dist/NtcWT-linux-x64.tar.gz` — ไม่ต้องลงอะไรที่เครื่องปลายทาง ทั้งสองแบบสร้างจากเครื่อง Linux หรือ Windows ก็ได้
 - ผู้ใช้เป็นคนไทย: ข้อความใน UI เป็นภาษาไทยทั้งหมด คอมเมนต์ในโค้ดเป็นภาษาอังกฤษ
 
 **หลักสำคัญที่สุด:** ไฟล์ที่เขียนออกไปต้องถูกต้องระดับไบต์ ไฟล์ผิดหนึ่งไบต์อาจทำให้เครื่องทอถักผิดหรือผ้าเสียทั้งม้วน
@@ -26,20 +27,17 @@
 
 ## 2. Build / ทดสอบ / รัน
 
-ต้องมี .NET 8 SDK — เครื่องเดิมติดตั้งที่ `C:\Program Files\dotnet` (ถ้าใช้ Git Bash ต้อง `export PATH="/c/Program Files/dotnet:$PATH"` ก่อน)
+ต้องมี .NET 8 SDK — เครื่อง Debian 12 (2026-11-11): `~/.dotnet` (`export PATH=$HOME/.dotnet:$PATH`); เครื่องเดิมติดตั้งที่ `C:\Program Files\dotnet` (ถ้าใช้ Git Bash ต้อง `export PATH="/c/Program Files/dotnet:$PATH"` ก่อน)
 เครื่อง `D:\app project\NtcWT` (2026-11-04): `C:\Program Files\dotnet` มีแค่ runtime 9 ไม่มี SDK — ติดตั้ง SDK 8 แบบไม่ต้องใช้ admin ไว้ที่ `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe` (ไม่อยู่ใน PATH ให้เรียกด้วย path เต็ม); `git` ไม่อยู่ใน PATH ใช้ตัวที่มากับ GitHub Desktop: `%LOCALAPPDATA%\GitHubDesktop\app-<เวอร์ชัน>\resources\app\git\cmd\git.exe`
 ตั้ง `NTC_REQUIRE_SAMPLES=1` ให้การหาไฟล์ตัวอย่างไม่เจอนับเป็นเทสต์ไม่ผ่าน (ใช้ทุกครั้งที่แก้ codec)
 
 ```powershell
 dotnet run --project tests/NtcWT.Tests      # ชุดทดสอบ ต้องได้ "… passed, 0 failed, 0 skipped" (skipped > 0 = ไม่พบไฟล์ตัวอย่าง ยังไม่ได้ตรวจ byte-for-byte)
-dotnet run --project src/NtcWT.App          # รันตัว WPF (Windows)
-dotnet run --project src/NtcWT.Desktop      # รันตัว Avalonia (Windows / Linux Debian x64)
-dotnet publish src/NtcWT.App -c Release -r win-x64 --self-contained true `
+dotnet run --project src/NtcWT.Desktop      # รันโปรแกรม (Windows / Linux Debian x64)
+dotnet publish src/NtcWT.Desktop -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:EnableCompressionInSingleFile=true -o dist
-dotnet publish src/NtcWT.Desktop -c Release -r linux-x64 --self-contained true `
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:EnableCompressionInSingleFile=true -o dist/linux-x64
+  -p:EnableCompressionInSingleFile=true -o dist/win-x64    # Windows: dist/win-x64/NtcWT.exe
+sh packaging/linux/make-tarball.sh                         # Linux: dist/NtcWT-linux-x64.tar.gz
 ```
 
 **ไฟล์ตัวอย่างต้นฉบับ** (ไม่อยู่ใน repo ด้วยเหตุผลลิขสิทธิ์ — ดู [UPLOAD-POLICY.md](UPLOAD-POLICY.md)):
@@ -73,22 +71,6 @@ src/NtcWT.Core/        ไลบรารีไม่มี UI — ทุกอ�
   CrashLog.cs          บันทึก error ที่ไม่คาดไว้ลง LocalApplicationData/NtcWT/logs/crash-yyyyMMdd.log
   RemovableDrives.cs   รายการไดรฟ์และตรวจสื่อถอดได้/USB (Windows DriveInfo / Linux /proc/mounts + /sys/block)
   ImageCodecs.cs       BMP 24/8-bit, PCX, ตัวเข้ารหัส PNG 24-bit ใน Core, ResizeBgra, MaxExportPixels
-src/NtcWT.App/         WPF
-  MainWindow.xaml(.cs) หน้าต่างหลัก, เมนู, ปุ่มลัด (OnKey), เปิด/บันทึก/ส่งออก, Pre-flight dialog, แถบลวดลาย, จำ layout, แจ้งเตือน (ShowToast)
-  MainWindow.Tabs.cs   แท็บงาน (DocTab, PrepareNewTab, SwitchToTab, CloseTab) + บันทึก session เบื้องหลัง (StartSessionSave/SaveSession) + RestoreSession
-  MainWindow.Screenshot.cs  --screenshot <png> สำหรับตรวจอัตโนมัติ
-  HomeScreen.cs        หน้าแรก: ลายใหม่/เปิด/ตัวอย่าง + ไฟล์ล่าสุดพร้อมภาพย่อย (ใช้ PatternBrowser.Thumbnail)
-  Msg.cs               กล่องข้อความธีมมืด แทน MessageBox (ยกเว้น App.OnUnhandled ที่ต้องใช้ของระบบ)
-  PatternCanvas.cs     กระดานวาด: render (WriteableBitmap), เมาส์, การวางรูปทรงแบบคลิก 2 ครั้ง, เลื่อนจอที่ขอบ
-  PreviewPane.cs       พรีวิวในแผงขวา (ต่อลาย 3×3/5×5 หรือแถวเครื่อง)
-  Theme.cs             สีทั้งหมดของธีมมืด + แถบชื่อหน้าต่างมืด (App.xaml อ่านด้วย x:Static) — แก้สีที่นี่ที่เดียว
-  Icons.cs             ไอคอนเส้น 16×16 วาดเอง (Icons.Make / {local:Icon ชื่อ}) สีตามตัวหนังสือของปุ่ม
-  Dialogs.cs           SizeDialog, ListDialog, MachineWindow (F2), FeederWindow (F3) — สร้างด้วยโค้ด ไม่ใช้ XAML
-  PatternBrowser.cs    โฟลเดอร์ + ภาพย่อยทุกไฟล์ลาย (โหลดเบื้องหลัง, cache) + ภาพใหญ่/รายละเอียดไฟล์ที่เลือก
-  PatternOpenWindow.cs หน้าต่างเปิดไฟล์ (Ctrl+O) ที่ใช้ PatternBrowser — ปุ่มไปหน้าต่างของ Windows ได้
-  PreflightWindow.cs   ผลตรวจสอบก่อนส่งเครื่อง (F4 และก่อนบันทึก) — รายการปัญหาคลิกแล้วกระโดดไปจุดนั้น + ตารางสี
-  RulerControl.cs      ไม้บรรทัดเลขเข็ม/แถวรอบกระดาน
-  App.xaml             สไตล์ธีมมืดของทุก control (สีมาจาก Theme.cs)
 src/NtcWT.Desktop/     Avalonia UI 11.3.23 (ข้ามแพลตฟอร์ม: Debian linux-x64 + Windows)
   Program.cs           entry point + ตรวจอาร์กิวเมนต์ --screenshot ก่อน init + App.axaml.cs (Startup, unhandled exception + emergency backup)
   MainWindow.axaml(.cs) หน้าต่างหลัก, เมนู, แถบเครื่องมือ, แถบลวดลาย, ถาดสี + MISS, แผงขวา, ปุ่มลัด PhysicalKey (แป้นไทย/อังกฤษ), บันทึก USB 8.3 uppercase + เตือน eject
@@ -700,7 +682,7 @@ TODO.md                งานที่เหลือ
 3. **[ทำแล้วส่วน CI]** ตั้ง [.github/workflows/ci.yml](../.github/workflows/ci.yml) (`windows-latest` + `ubuntu-latest`) — **ค้าง** push เพื่อรันบน Linux CI จริง และรันเทสต์บนเครื่อง Debian x64 จริง
 4. **[ทำแล้ว] A3, A4, A7** + **L1, L2.1–L2.3**
 5. **[ทำแล้ว] L3 (`src/NtcWT.Desktop`)** — build + `linux-x64` single-file publish + `--screenshot` บน Windows ผ่านแล้ว
-6. **[ถัดไป] แผนรอบถัดไป R1–R5 ใน §11.D** (เทสต์หน้าจอใน repo + CI บน Ubuntu, `/mnt` ไม่ใช่ USB, กันบันทึกผิดแท็บ, เรื่องเล็ก) — ทำก่อน L4/L5 เพราะทำได้โดยไม่ต้องมีเครื่อง Linux
+6. **[ถัดไป — R2, R3, R4, L4 ทำแล้ว ดู §11.D D.5] แผนรอบถัดไป R1–R5 ใน §11.D** (เทสต์หน้าจอใน repo + CI บน Ubuntu, `/mnt` ไม่ใช่ USB, กันบันทึกผิดแท็บ, เรื่องเล็ก) — ทำก่อน L4/L5 เพราะทำได้โดยไม่ต้องมีเครื่อง Linux
 6.1 **L4 → L5** (= R6): จัดแพ็กเกจ `tar.gz` + `.desktop` + ไอคอน PNG สำหรับ Debian x64 และตรวจรับ L5 บนเครื่อง Linux จริง + USB
 7. **ตลอดเวลา:** **TODO ระยะ 1 (ทดสอบกับเครื่องทอจริง) ยังเป็นความเสี่ยงใหญ่ที่สุดของโปรเจกต์** — ถ้ามีโอกาสเข้าโรงงานให้ทำก่อนทุกอย่างในหัวข้อนี้
 
@@ -751,7 +733,7 @@ TODO.md                งานที่เหลือ
 AppBuilder.Configure<App>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
     .SetupWithoutStarting();
-var win = new MainWindow(null) { Width = 1440, Height = 900 };
+var win = new MainWindow { Width = 1440, Height = 900 };
 win.Show();
 // ปั๊มงานของ UI: วนเรียก Dispatcher.UIThread.RunJobs() + AvaloniaHeadlessPlatform.ForceRenderTimerTick()
 // เมาส์/คีย์: win.MouseDown/MouseMove/MouseUp/MouseWheel(point, …), win.KeyPress/KeyRelease(key, modifiers, physicalKey, symbol)
@@ -788,13 +770,13 @@ win.Show();
   - [ ] `ci.yml`: เพิ่มขั้น `dotnet run --project tests/NtcWT.Desktop.Tests -c Release` ทั้งสอง OS (Ubuntu อาจต้อง `apt-get install -y libfontconfig1` — ดูจาก error ครั้งแรก)
 - เสร็จเมื่อ: เทสต์ผ่านบนเครื่องนี้ และ**หลังผู้ใช้สั่ง push** job `ubuntu-latest` เขียว (เป็นครั้งแรกที่ Core tests และหน้าจอรันบน Linux)
 
-**R2. `/mnt/` ถูกนับเป็น USB ทุกกรณี** — [RemovableDrives.cs](../src/NtcWT.Core/RemovableDrives.cs) `ListLinuxRemovableMounts`
+**R2. [ทำแล้ว D.5] `/mnt/` ถูกนับเป็น USB ทุกกรณี** — [RemovableDrives.cs](../src/NtcWT.Core/RemovableDrives.cs) `ListLinuxRemovableMounts`
 
 - อาการ (อ่านจากโค้ด): mount ใดก็ตามใต้ `/mnt/` ผ่านเงื่อนไข `underUserMedia` โดยไม่ตรวจ `/sys/block/<dev>/removable` → ดิสก์ถาวร/แชร์เครือข่ายที่ mount ใต้ `/mnt` (และ `/mnt/c` ใน WSL) ขึ้นในรายการ USB, ถูกเตือนชื่อไฟล์ > 11 ตัว และ**ชื่อไฟล์ถูกเปลี่ยนเป็นตัวพิมพ์ใหญ่ตอนบันทึกเป็น**
 - ทำ: `/media/<user>/` และ `/run/media/<user>/` นับเป็น USB เหมือนเดิม (udisks mount เฉพาะสื่อถอดได้); `/mnt/` ต้องผ่าน `IsSysBlockRemovable` ด้วย; แยกส่วน parse `/proc/mounts` เป็นฟังก์ชันล้วนที่รับข้อความ + ตัวตรวจ removable เพื่อเขียนเทสต์ได้บน Windows (กรณี: `/media/u/USB`, `/mnt/data` บน `sda1` ถาวร, `/mnt/usb` บน `sdb1` ถอดได้, ชื่อ mount มีช่องว่าง `\040`, อุปกรณ์ `mmcblk0p1`/`nvme0n1p1`)
 - หมายเหตุ: USB hard disk หลายรุ่นรายงาน `removable = 0` — ถ้า mount ใต้ `/media/<user>/` ยังถูกนับ (ถูกต้อง) ถ้า mount เองใต้ `/mnt` จะไม่ถูกนับ (ยอมรับได้ จดไว้ในคู่มือ)
 
-**R3. บันทึกผิดแท็บได้ถ้าหน้าต่างเลือกไฟล์ไม่ล็อกหน้าต่างหลัก** — [MainWindow.axaml.cs](../src/NtcWT.Desktop/MainWindow.axaml.cs) `SaveAsync` / `SaveMachineFileAsync` / `OnExport`
+**R3. [ทำแล้ว D.5 — ยังไม่ได้ลองโต้ตอบ] บันทึกผิดแท็บได้ถ้าหน้าต่างเลือกไฟล์ไม่ล็อกหน้าต่างหลัก** — [MainWindow.axaml.cs](../src/NtcWT.Desktop/MainWindow.axaml.cs) `SaveAsync` / `SaveMachineFileAsync` / `OnExport`
 
 - อาการ (อ่านจากโค้ด **ยังไม่ได้ทำซ้ำ** — ขึ้นกับว่า file picker ของ Linux desktop นั้นเป็น modal จริงหรือไม่): `SaveAsync` รอ `SaveFilePickerAsync` แล้ว `SaveMachineFileAsync` จึงอ่าน `editor.Doc` — ถ้าระหว่างหน้าต่างเลือกไฟล์เปิดอยู่ผู้ใช้สลับแท็บ/ปิดแท็บได้ ลายของ**แท็บอื่น**จะถูกบันทึกลงชื่อที่เลือก และ `editor.FilePath` ของแท็บนั้นถูกเปลี่ยน
 - ตัว WPF ไม่มีปัญหานี้ (หน้าต่างของ Windows เป็น modal และโค้ดเป็น synchronous)
@@ -803,13 +785,13 @@ win.Show();
 
 **R4. เรื่องเล็กของตัว Avalonia**
 
-- [ ] **ไฟล์ Linux จาก CI ไม่มีสิทธิ์ execute**: `actions/upload-artifact` ไม่เก็บ permission → ใน `ci.yml` ให้ `chmod +x` แล้ว `tar -czf NtcWT-linux-x64.tar.gz` ก่อน upload (รวมกับ L4: ใส่ `ntcwt.desktop`, ไอคอน PNG, คู่มือสั้นไว้ใน tar เดียวกัน)
-- [ ] ปุ่ม **"หน้าต่างเปิดไฟล์ของ Windows..."** ใน `PatternOpenWindow` ขึ้นบน Linux ด้วย → "หน้าต่างเปิดไฟล์ของระบบ..." (ค้นคำว่า "ของ Windows" ทั้ง `src/NtcWT.Desktop`)
-- [ ] `Avalonia.Fonts.Inter` อยู่ใน [NtcWT.Desktop.csproj](../src/NtcWT.Desktop/NtcWT.Desktop.csproj) แต่ไม่มีที่ใช้ (ไม่มี `WithInterFont`, ฟอนต์จริงคือ Sarabun) → ลบออก ลดขนาดไฟล์
-- [ ] หัวแท็บใน `PreflightWindow` ("รายการตรวจสอบ" / "ตารางการใช้สี") ตัวใหญ่กว่าที่เหลือของโปรแกรมมาก → กำหนดขนาดใน `App.axaml` สไตล์ `TabItem`
-- [ ] `Program.cs` กับ `MainWindow.Screenshot.cs` อ่าน `--screenshot` ซ้ำกันสองที่ (`App.ScreenshotPath` ไม่ถูกใช้จริง: `_ = screenshotPath`) → เหลือที่เดียว
-- [ ] ป้ายปุ่มลัด "พอดีหน้าจอ" แสดง `D0` (จดไว้แล้วใน L3 ข้อ 4) → ใส่ข้อความ `InputGesture` เองเป็น `0`
-- [ ] ไม่มี `Assets/app.png` สำหรับไอคอนบน Linux (มีแต่ `.ico`) — ทำพร้อม L4
+- [x] **ไฟล์ Linux จาก CI ไม่มีสิทธิ์ execute**: `actions/upload-artifact` ไม่เก็บ permission → ใน `ci.yml` ให้ `chmod +x` แล้ว `tar -czf NtcWT-linux-x64.tar.gz` ก่อน upload (รวมกับ L4: ใส่ `ntcwt.desktop`, ไอคอน PNG, คู่มือสั้นไว้ใน tar เดียวกัน)
+- [x] ปุ่ม **"หน้าต่างเปิดไฟล์ของ Windows..."** ใน `PatternOpenWindow` ขึ้นบน Linux ด้วย → "หน้าต่างเปิดไฟล์ของระบบ..." (ค้นคำว่า "ของ Windows" ทั้ง `src/NtcWT.Desktop`)
+- [x] `Avalonia.Fonts.Inter` อยู่ใน [NtcWT.Desktop.csproj](../src/NtcWT.Desktop/NtcWT.Desktop.csproj) แต่ไม่มีที่ใช้ (ไม่มี `WithInterFont`, ฟอนต์จริงคือ Sarabun) → ลบออก ลดขนาดไฟล์
+- [x] หัวแท็บใน `PreflightWindow` ("รายการตรวจสอบ" / "ตารางการใช้สี") ตัวใหญ่กว่าที่เหลือของโปรแกรมมาก → กำหนดขนาดใน `App.axaml` สไตล์ `TabItem`
+- [x] `Program.cs` กับ `MainWindow.Screenshot.cs` อ่าน `--screenshot` ซ้ำกันสองที่ (`App.ScreenshotPath` ไม่ถูกใช้จริง: `_ = screenshotPath`) → เหลือที่เดียว
+- [x] ป้ายปุ่มลัด "พอดีหน้าจอ" แสดง `D0` (จดไว้แล้วใน L3 ข้อ 4) → ใส่ข้อความ `InputGesture` เองเป็น `0`
+- [x] ไม่มี `Assets/app.png` สำหรับไอคอนบน Linux (มีแต่ `.ico`) — ทำพร้อม L4
 
 **R5. เสริมความมั่นใจใน Core (เล็ก)**
 
@@ -824,11 +806,42 @@ win.Show();
 - เลขเลือกสีบนแป้นไทย: `OnKey` (ผ่าน `PhysicalKey`) กับ `OnTextInput` ไม่ทำงานซ้อนกันจนผิด (ผลซ้อนไม่อันตราย — เลือกสีเดิมซ้ำ — แต่ให้ดูข้อความสถานะ)
 - รัน `./NtcWT --screenshot x.png` เป็นอย่างแรกบนเครื่องที่ลงใหม่ เพื่อรู้ว่าขาดไลบรารีระบบตัวไหน
 
-**R7. โค้ดหน้าจอซ้ำสองชุด — รอผู้ใช้ตัดสินใจ**
+**R7. [ทำแล้ว D.6 — ผู้ใช้สั่ง 2026-11-11] โค้ดหน้าจอซ้ำสองชุด**
 
 - `src/NtcWT.App` (WPF) กับ `src/NtcWT.Desktop` (Avalonia) เกือบเหมือนกันบรรทัดต่อบรรทัด (เทียบชื่อเมธอดทั้งสองชุดแล้วต่างกันเฉพาะ API ของเฟรมเวิร์ก) — แก้บั๊ก/เพิ่มฟีเจอร์ต้องทำสองที่ และ `dist\NtcWT.exe` ที่ส่งโรงงานตอนนี้ยังเป็นตัว WPF
 - ตัว Avalonia รันบน Windows ได้อยู่แล้ว — ข้อเสนอ: เมื่อ R1–R3 เสร็จ ให้ผู้ใช้ลองตัว Avalonia บน Windows กับงานจริงช่วงหนึ่ง ถ้าไม่พบปัญหาให้เปลี่ยน exe ที่ส่งโรงงานเป็นตัว Avalonia แล้วลบ `src/NtcWT.App` (ยังดูย้อนหลังได้ใน git) และแก้คำสั่ง publish ใน §2 + `ci.yml`
 - จนกว่าจะตัดสินใจ: **บั๊กที่แก้ในตัวหนึ่งต้องแก้อีกตัวด้วยเสมอ**
+
+#### D.5 รอบที่ทำบน Debian 12 x64 (2026-11-11) — ทำ R2, R3, R4 และ L4 แล้ว
+
+เครื่องพัฒนาตอนนี้เป็น **Debian 12 (bookworm) x64 มีจอ (X11)** — ติดตั้ง .NET SDK 8.0.428 แบบไม่ใช้ sudo ไว้ที่ `~/.dotnet` (ไม่อยู่ใน PATH: `export PATH=$HOME/.dotnet:$PATH`); ไม่มีไฟล์ตัวอย่าง `PaiLung NtcWT/` บนเครื่องนี้ (byte-for-byte ถูก skip)
+
+| ตรวจอะไร | ผล |
+|---|---|
+| ชุดทดสอบ Core บน Linux (ครั้งแรก) | `57 passed, 0 failed, 1 skipped` (skipped = ไม่มีไฟล์ตัวอย่าง) |
+| Build `NtcWT.Desktop` Release บน Linux | 0 warning, 0 error |
+| `dotnet run … --screenshot` และ binary single-file จาก `make-tarball.sh` `--screenshot` | exit 0 ภาพหน้าแรกถูกต้อง **ฟอนต์ไทยอ่านได้** ไม่ต้องลงไลบรารีเพิ่ม |
+| เปิดหน้าต่างจริงบน X11 10 วินาที | ไม่มี error; สร้าง `~/.local/share/NtcWT/settings.json` |
+| `install.sh` / `--uninstall` ใน HOME ชั่วคราว | วาง binary + `.desktop` + ไอคอนถูกที่ และลบออกหมด |
+
+สิ่งที่แก้:
+
+- **R2** `SystemRemovableDrives.ParseRemovableMounts` (ฟังก์ชันล้วน) + `BlockDeviceName`: `/media/<user>/`, `/run/media/<user>/` = USB; ที่อื่นรวม `/mnt/` ต้อง `/sys/block/<dev>/removable = 1` — เทสต์ใหม่ครอบคลุมทุกกรณีใน R2 (+ `\040`, `\r\n`, mount ที่หายไป, `//nas`, `/mnt/c` ของ WSL)
+- **R3** `ShowSystemDialogAsync` ปิด `IsEnabled` ของเนื้อหาหน้าต่างหลัก + `OnKey`/`OnTextInput`/ลากวาง ไม่รับคำสั่งระหว่างหน้าต่างเลือกไฟล์ของระบบเปิดอยู่ และ `StillOnTab` ตรวจหลังเลือกไฟล์ว่ายังเป็นแท็บเดิม (บันทึกเป็น, ส่งออก, นำเข้ารูป) ไม่เช่นนั้นยกเลิกพร้อมข้อความ — **ยังไม่ได้ลองโต้ตอบ** (รอ R1 / ลองด้วยมือ)
+- **R4** ลบ `Avalonia.Fonts.Inter`; สไตล์ `TabItem` 13 px ใน `App.axaml` (ยังไม่ได้ดูภาพ Pre-flight); `--screenshot` อ่านที่เดียว (`MainWindow.ScreenshotPath`, ตัด `App.ScreenshotPath` และพารามิเตอร์ constructor — `new MainWindow()`); เมนู "พอดีหน้าจอ (0)" แทน `D0`; `Assets/app.png` (256 px จาก `.ico`); ปุ่ม "หน้าต่างเปิดไฟล์ของ…" ใช้ `AppTheme.PlatformLabel` อยู่แล้ว
+- **L4** `packaging/linux/`: `make-tarball.sh` (publish + `dist/NtcWT-linux-x64.tar.gz` ที่ binary มีสิทธิ์ execute), `install.sh` (ติดตั้งเฉพาะผู้ใช้ ไม่ใช้ sudo, `--uninstall`), `ntcwt.desktop`, `README.txt` ภาษาไทย; `ci.yml` ใช้สคริปต์นี้และ upload ไฟล์ `.tar.gz` — **CI ยังไม่ได้รัน** (ยังไม่ push)
+
+ที่เหลือ: **R1** (ชุดทดสอบหน้าจอใน repo — ตอนนี้รันบนเครื่อง Linux นี้ได้โดยตรงแล้ว), **R5**, ส่วน L5/R6 ที่ต้องลองด้วยมือบนเครื่องนี้ (หน้าต่างเลือกไฟล์เป็น modal หรือไม่, ลากไฟล์มาวาง, แป้นไทย, USB จริง, kill แล้วเปิด session คืน), และ R7
+
+#### D.6 หน้าจอชุดเดียว (1.5.0, 2026-11-11, branch `avalonia-only`)
+
+ผู้ใช้สั่ง "เริ่ม branch ใหม่แล้วทำ avalonia ชุดเดียว" (ทำ R7 โดยข้ามขั้น "ลองตัว Avalonia บน Windows ก่อน")
+
+- ลบ `src/NtcWT.App` (WPF) และเอาออกจาก `NtcWT.sln`; เวอร์ชัน 1.5.0 ใน `Directory.Build.props`
+- `ci.yml`: Windows publish `src/NtcWT.Desktop` เป็น `dist/win-x64/NtcWT.exe` (artifact `NtcWT-win-x64`), Linux ใช้ `packaging/linux/make-tarball.sh`
+- ตรวจว่าตัว Avalonia มีของที่ตัว WPF ใช้เฉพาะ Windows: แถบชื่อหน้าต่างมืด (`RequestedThemeVariant="Dark"` — Avalonia ตั้งให้เองบน Windows 10/11, **ยังไม่ได้ดูบนเครื่องจริง**), ตรวจหน้าต่างหลุดจอตอนเปิดคืน (`RestoreLayout` ใช้ `Screens`), หน้าต่างเลือกไฟล์ของระบบ, คัดลอกข้อความจากกล่องข้อความ, `app.manifest` PerMonitorV2 — มีครบ
+- path ข้อมูลผู้ใช้ไม่เปลี่ยน (`%LOCALAPPDATA%\NtcWT`, ชื่อ assembly `NtcWT` เหมือนเดิม) → ผู้ใช้ตัว WPF เดิมได้ settings/session/ไฟล์ล่าสุดกลับมา
+- **ความเสี่ยง:** ตัว Avalonia บน Windows เคยตรวจแค่แบบไม่มีจอ (D.0, 44 ข้อ) + `--screenshot` — ก่อนส่งโรงงานให้เปิด `NtcWT.exe` 1.5.0 บน Windows จริงแล้วลองรายการ "ยังไม่ได้ตรวจ" ใน D.0 (หน้าต่างเลือกไฟล์, ลากวาง, จุดจับ, DPI ≠ 100%, USB) อย่างน้อยหนึ่งรอบ; ถ้าเจอปัญหาหนัก `dist\NtcWT.exe` 1.4.3 (WPF) ยัง build ได้จาก `main`
 
 #### D.4 สถานะเอกสาร
 

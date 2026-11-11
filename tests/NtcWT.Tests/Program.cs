@@ -1025,6 +1025,36 @@ Test("CrashLog, PathComparer and SystemRemovableDrives behave safely across plat
     }
 });
 
+Test("Linux /proc/mounts: /media/<user> counts as USB, /mnt only when the block device is removable", () =>
+{
+    const string mounts =
+        "/dev/nvme0n1p2 / ext4 rw,relatime 0 0\n" +
+        "tmpfs /run tmpfs rw,nosuid 0 0\n" +
+        "/dev/sdc1 /media/aran/USB\\040STICK vfat rw,nosuid 0 0\n" +
+        "/dev/sdd1 /run/media/aran/BIGDISK exfat rw 0 0\n" +
+        "/dev/sda1 /mnt/data ext4 rw 0 0\n" +
+        "/dev/sdb1 /mnt/usb vfat rw 0 0\n" +
+        "//nas/share /mnt/nas cifs rw 0 0\n" +
+        "C:\\134 /mnt/c 9p rw 0 0\n" +
+        "/dev/mmcblk0p1 /mnt/sd vfat rw 0 0\r\n" +
+        "/dev/sde1 /media/other/STICK vfat rw 0 0\n" +
+        "/dev/sdf1 /media/aran/GONE vfat rw 0 0\n";
+    var removable = new HashSet<string> { "/dev/sdb1", "/dev/mmcblk0p1" };
+    var found = SystemRemovableDrives.ParseRemovableMounts(mounts, "aran", removable.Contains, p => !p.EndsWith("/GONE"));
+    var points = found.Select(f => f.MountPoint).ToList();
+    Check(points.SequenceEqual(new[] { "/media/aran/USB STICK", "/run/media/aran/BIGDISK", "/mnt/usb", "/mnt/sd" }),
+        "removable mounts: " + string.Join(", ", points));
+    Check(found[0].Label == "USB STICK", $"label unescapes \\040, got '{found[0].Label}'");
+    Check(SystemRemovableDrives.ParseRemovableMounts(mounts, "", _ => false, _ => true).Count == 0, "no user and nothing removable -> empty");
+
+    Check(SystemRemovableDrives.BlockDeviceName("/dev/sdb1") == "sdb", "sdb1");
+    Check(SystemRemovableDrives.BlockDeviceName("/dev/sdb") == "sdb", "sdb");
+    Check(SystemRemovableDrives.BlockDeviceName("/dev/mmcblk0p1") == "mmcblk0", "mmcblk0p1");
+    Check(SystemRemovableDrives.BlockDeviceName("/dev/nvme0n1p1") == "nvme0n1", "nvme0n1p1");
+    Check(SystemRemovableDrives.BlockDeviceName("/dev/nvme0n1") == "nvme0n1", "nvme0n1");
+    Check(SystemRemovableDrives.BlockDeviceName("//nas/share") == null && SystemRemovableDrives.BlockDeviceName("tmpfs") == null, "non-/dev sources");
+});
+
 Test("Editor: Undo/Redo back to the last saved state clears Dirty; un-tracked edits or evicted history stay Dirty", () =>
 {
     // 1. Clean saved document -> edit -> undo back -> Dirty is false -> redo -> Dirty is true

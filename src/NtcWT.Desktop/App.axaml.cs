@@ -8,8 +8,6 @@ namespace NtcWT.Desktop;
 
 public partial class App : Application
 {
-    public static string? ScreenshotPath { get; set; }
-
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -24,7 +22,7 @@ public partial class App : Application
         };
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow(ScreenshotPath);
+            desktop.MainWindow = new MainWindow();
 
         base.OnFrameworkInitializationCompleted();
     }

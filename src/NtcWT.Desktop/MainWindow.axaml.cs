@@ -139,11 +139,9 @@ public partial class MainWindow : Window
     readonly List<Border> colorChips = [];
     static readonly int[] BrushSizes = [1, 3, 5, 7];
 
-    public MainWindow() : this(null) { }
-
-    public MainWindow(string? screenshotPath)
+    /// <remarks><c>--screenshot</c> is read once, in <see cref="ScreenshotPath"/> (MainWindow.Screenshot.cs).</remarks>
+    public MainWindow()
     {
-        _ = screenshotPath; // ScreenshotPath is shared across partial files via MainWindow.Screenshot.cs
         InitializeComponent();
 
         canvas = new PatternCanvas(editor);
@@ -862,6 +860,7 @@ public partial class MainWindow : Window
     /// <summary>Digits that arrive as text instead of raw key presses (e.g. IME/Thai layout digits).</summary>
     void OnTextInput(object? sender, TextInputEventArgs e)
     {
+        if (SystemDialogOpen) { e.Handled = true; return; }
         if (IsEditingText(e.Source) || string.IsNullOrEmpty(e.Text) || e.Text.Length != 1) return;
         char ch = e.Text[0];
         if (ch is >= '0' and <= '9')
@@ -1140,6 +1139,7 @@ public partial class MainWindow : Window
 
     async void OnWindowDrop(object? sender, DragEventArgs e)
     {
+        if (SystemDialogOpen) return;
         var files = e.DataTransfer.TryGetFiles();
         if (files == null) return;
         foreach (var item in files)
@@ -1203,6 +1203,41 @@ public partial class MainWindow : Window
         return AppContext.BaseDirectory;
     }
 
+    int systemDialogDepth;
+
+    /// <summary>True while a file picker of the operating system is open (see <see cref="ShowSystemDialogAsync{T}"/>).</summary>
+    internal bool SystemDialogOpen => systemDialogDepth > 0;
+
+    /// <summary>
+    /// Shows a file picker of the operating system with the main window locked. On Linux the picker (GTK / portal)
+    /// is not always modal to our window, so without this the user could switch or close tabs while it is open and
+    /// the save would then write the pattern of another tab under the chosen name. Callers still re-check the
+    /// active tab afterwards (<see cref="StillOnTab"/>) in case something got through.
+    /// </summary>
+    async Task<T> ShowSystemDialogAsync<T>(Func<Task<T>> show)
+    {
+        var root = Content as Control;
+        systemDialogDepth++;
+        if (root != null) root.IsEnabled = false;
+        try { return await show(); }
+        finally
+        {
+            if (--systemDialogDepth == 0 && root != null) root.IsEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// After an await on a system dialog: false (with a message) when the tab that started the command is no longer
+    /// the active one, so the command must not act on whatever tab is showing now.
+    /// </summary>
+    bool StillOnTab(DocTab started, string what)
+    {
+        if (ReferenceEquals(started, ActiveDoc)) return true;
+        Say($"ยกเลิก{what} — แท็บที่ใช้อยู่เปลี่ยนไประหว่างเลือกไฟล์ ลองใหม่อีกครั้ง");
+        ShowToast($"ยกเลิก{what}", ok: false);
+        return false;
+    }
+
     async Task<IStorageFolder?> StartFolderAsync(string? folder)
     {
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
@@ -1215,13 +1250,14 @@ public partial class MainWindow : Window
     {
         string? start = AppSettings.Current.LastImageFolder;
         if (start == null || !Directory.Exists(start)) start = DefaultFolder(Environment.SpecialFolder.MyPictures);
-        var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var startFolder = await StartFolderAsync(start);
+        var picked = await ShowSystemDialogAsync(() => StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "เปิดรูปภาพเป็นลายใหม่",
-            SuggestedStartLocation = await StartFolderAsync(start),
+            SuggestedStartLocation = startFolder,
             AllowMultiple = false,
             FileTypeFilter = ImageFileTypes,
-        });
+        }));
         if (picked.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
         AppSettings.Current.LastImageFolder = IOPath.GetDirectoryName(path);
         AppSettings.Current.Save();
@@ -1237,14 +1273,17 @@ public partial class MainWindow : Window
     {
         string? start = AppSettings.Current.LastImageFolder;
         if (start == null || !Directory.Exists(start)) start = DefaultFolder(Environment.SpecialFolder.MyPictures);
-        var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var tab = ActiveDoc;
+        var startFolder = await StartFolderAsync(start);
+        var picked = await ShowSystemDialogAsync(() => StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "นำเข้ารูปภาพลงในลายนี้ (ขนาดจริง)",
-            SuggestedStartLocation = await StartFolderAsync(start),
+            SuggestedStartLocation = startFolder,
             AllowMultiple = false,
             FileTypeFilter = ImageFileTypes,
-        });
+        }));
         if (picked.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        if (!StillOnTab(tab, "การนำเข้า")) return;
         AppSettings.Current.LastImageFolder = IOPath.GetDirectoryName(path);
         AppSettings.Current.Save();
         string ext = IOPath.GetExtension(path).ToLowerInvariant();
@@ -1385,16 +1424,20 @@ public partial class MainWindow : Window
         bool isNew = path == null || !(path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".wac", StringComparison.OrdinalIgnoreCase));
         if (isNew)
         {
+            var tab = ActiveDoc;
             string? dir = editor.FilePath != null ? IOPath.GetDirectoryName(editor.FilePath) : null;
-            var picked = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            var startFolder = await StartFolderAsync(dir);
+            string suggested = IOPath.GetFileNameWithoutExtension(editor.Doc.Settings.PatternName);
+            var picked = await ShowSystemDialogAsync(() => StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "บันทึกไฟล์เครื่องทอ",
-                SuggestedStartLocation = await StartFolderAsync(dir),
-                SuggestedFileName = IOPath.GetFileNameWithoutExtension(editor.Doc.Settings.PatternName),
+                SuggestedStartLocation = startFolder,
+                SuggestedFileName = suggested,
                 DefaultExtension = "MD",
                 FileTypeChoices = SavePatternFileTypes,
-            });
+            }));
             if (picked?.TryGetLocalPath() is not { } chosen) return false;
+            if (!StillOnTab(tab, "การบันทึก")) return false;
             path = chosen;
             if (!OperatingSystem.IsWindows() && SystemRemovableDrives.Instance.IsRemovablePath(path))
             {
@@ -1528,14 +1571,16 @@ public partial class MainWindow : Window
             _ => (new FilePickerFileType("ไฟล์ PCX") { Patterns = ["*.pcx", "*.PCX"] }, "PCX", baseName + ".PCX"),
         };
 
-        var picked = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var tab = ActiveDoc;
+        var picked = await ShowSystemDialogAsync(() => StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "ส่งออก",
             SuggestedFileName = name,
             DefaultExtension = defaultExt,
             FileTypeChoices = [filter, FilePickerFileTypes.All],
-        });
+        }));
         if (picked?.TryGetLocalPath() is not { } exportPath) return;
+        if (!StillOnTab(tab, "การส่งออก")) return;
 
         if (fmt == "WAC") { await SaveMachineFileAsync(exportPath, asCopy: true); return; }
         try
@@ -1872,6 +1917,7 @@ public partial class MainWindow : Window
 
     void OnKey(object? sender, KeyEventArgs e)
     {
+        if (SystemDialogOpen) { e.Handled = true; return; }
         if (IsEditingText(e.Source)) return;
         var mods = e.KeyModifiers;
         bool ctrl = mods.HasFlag(KeyModifiers.Control), shift = mods.HasFlag(KeyModifiers.Shift);

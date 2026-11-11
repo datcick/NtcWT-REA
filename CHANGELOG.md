@@ -2,6 +2,10 @@
 
 เอกสารนี้รวบรวมรายละเอียดการปรับปรุงระบบทั้งหมดตามที่ระบุในคำสั่งต้นฉบับเดิม เพื่อใช้เป็นหลักฐานในการตรวจสอบ (Audit) ตรวจทานโค้ด (Code Review) และการรับส่งต่องาน
 
+> **1.5.0 (2026-11-11): หน้าจอชุดเดียว** — ลบตัว WPF (`src/NtcWT.App`) ออก ตัว Windows (`NtcWT.exe`) และ Linux สร้างจาก `src/NtcWT.Desktop` (Avalonia) ชุดเดียวกัน
+> path `src/NtcWT.App/…` ในบันทึกด้านล่างเป็นของเดิม ดูได้ใน git ที่ `cc12958` — โค้ดที่ตรงกันอยู่ที่ `src/NtcWT.Desktop/` (`MainWindow.xaml` → `MainWindow.axaml`)
+> รายละเอียดใน [docs/HANDOFF.md](docs/HANDOFF.md) §11.D (D.6)
+
 ---
 
 ## 1. ไฟล์คำสั่งและงานที่ได้รับมอบหมายต้นฉบับเดิม (Original Instructions)

@@ -65,52 +65,76 @@ public sealed class SystemRemovableDrives : IRemovableDrives
 
     internal static IReadOnlyList<(string MountPoint, string Label)> ListLinuxRemovableMounts()
     {
-        var result = new List<(string, string)>();
         try
         {
-            if (!File.Exists("/proc/mounts")) return result;
-            string user = Environment.UserName;
-            foreach (var line in File.ReadLines("/proc/mounts"))
-            {
-                var parts = line.Split(' ', 4);
-                if (parts.Length < 3) continue;
-                string dev = parts[0];
-                string mount = UnescapeProcMount(parts[1]);
-                bool underUserMedia =
-                    mount.StartsWith($"/media/{user}/", StringComparison.Ordinal) ||
-                    mount.StartsWith($"/run/media/{user}/", StringComparison.Ordinal) ||
-                    mount.StartsWith("/mnt/", StringComparison.Ordinal);
-                if (!underUserMedia && !IsSysBlockRemovable(dev)) continue;
-                if (!Directory.Exists(mount)) continue;
-                string label = Path.GetFileName(mount.TrimEnd('/'));
-                result.Add((mount, string.IsNullOrEmpty(label) ? mount : label));
-            }
+            if (!File.Exists("/proc/mounts")) return [];
+            return ParseRemovableMounts(File.ReadAllText("/proc/mounts"), Environment.UserName, IsSysBlockRemovable, Directory.Exists);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Picks the removable mounts out of <c>/proc/mounts</c> text. Mounts under <c>/media/&lt;user&gt;/</c> and
+    /// <c>/run/media/&lt;user&gt;/</c> count as removable on their own (udisks only automounts removable media there);
+    /// anything else, including <c>/mnt/…</c>, counts only when its block device reports <c>removable = 1</c>,
+    /// so permanent disks, network shares and WSL's <c>/mnt/c</c> are not treated as USB sticks.
+    /// Pure function so the rules can be tested on any OS.
+    /// </summary>
+    public static IReadOnlyList<(string MountPoint, string Label)> ParseRemovableMounts(
+        string procMounts, string user, Func<string, bool> isRemovableDevice, Func<string, bool> directoryExists)
+    {
+        var result = new List<(string, string)>();
+        foreach (var raw in procMounts.Split('\n'))
+        {
+            var parts = raw.TrimEnd('\r').Split(' ', 4);
+            if (parts.Length < 3) continue;
+            string dev = parts[0];
+            string mount = UnescapeProcMount(parts[1]);
+            bool underUserMedia = !string.IsNullOrEmpty(user) && (
+                mount.StartsWith($"/media/{user}/", StringComparison.Ordinal) ||
+                mount.StartsWith($"/run/media/{user}/", StringComparison.Ordinal));
+            if (!underUserMedia && !isRemovableDevice(dev)) continue;
+            if (!directoryExists(mount)) continue;
+            string label = Path.GetFileName(mount.TrimEnd('/'));
+            result.Add((mount, string.IsNullOrEmpty(label) ? mount : label));
+        }
         return result;
     }
 
     static bool IsSysBlockRemovable(string devicePath)
     {
-        if (!devicePath.StartsWith("/dev/", StringComparison.Ordinal)) return false;
-        string name = Path.GetFileName(devicePath);
-        // Strip partition number (e.g. sdb1 -> sdb, mmcblk0p1 -> mmcblk0, nvme0n1p1 -> nvme0n1)
-        string block = name;
-        if (name.StartsWith("sd", StringComparison.Ordinal) || name.StartsWith("hd", StringComparison.Ordinal) || name.StartsWith("vd", StringComparison.Ordinal))
-        {
-            while (block.Length > 0 && char.IsAsciiDigit(block[^1])) block = block[..^1];
-        }
-        else
-        {
-            int p = name.LastIndexOf('p');
-            if (p > 0 && name[(p + 1)..].All(char.IsAsciiDigit)) block = name[..p];
-        }
+        string? block = BlockDeviceName(devicePath);
+        if (block == null) return false;
         try
         {
             string sysPath = $"/sys/block/{block}/removable";
             return File.Exists(sysPath) && File.ReadAllText(sysPath).Trim() == "1";
         }
         catch { return false; }
+    }
+
+    /// <summary>
+    /// Whole-disk name under <c>/sys/block</c> for a partition device: <c>/dev/sdb1</c> → <c>sdb</c>,
+    /// <c>/dev/mmcblk0p1</c> → <c>mmcblk0</c>, <c>/dev/nvme0n1p1</c> → <c>nvme0n1</c>. Null for non-<c>/dev/</c> sources
+    /// (tmpfs, network shares, …).
+    /// </summary>
+    public static string? BlockDeviceName(string devicePath)
+    {
+        if (!devicePath.StartsWith("/dev/", StringComparison.Ordinal)) return null;
+        string name = Path.GetFileName(devicePath);
+        if (name.Length == 0) return null;
+        if (name.StartsWith("sd", StringComparison.Ordinal) || name.StartsWith("hd", StringComparison.Ordinal) || name.StartsWith("vd", StringComparison.Ordinal))
+        {
+            string block = name;
+            while (block.Length > 0 && char.IsAsciiDigit(block[^1])) block = block[..^1];
+            return block;
+        }
+        int p = name.LastIndexOf('p');
+        if (p > 0 && p < name.Length - 1 && char.IsAsciiDigit(name[p - 1]) && name[(p + 1)..].All(char.IsAsciiDigit)) return name[..p];
+        return name;
     }
 
     static string UnescapeProcMount(string s) =>

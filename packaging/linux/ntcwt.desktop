@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=NtcWT Pattern Studio
+GenericName=Knitting pattern editor
+GenericName[th]=โปรแกรมออกแบบลายผ้า
+Comment=Design patterns and save .MD/.WAC files for PaiLung NTC circular knitting machines
+Comment[th]=ออกแบบลายผ้าและบันทึกไฟล์ .MD/.WAC สำหรับเครื่องทอ PaiLung NTC
+Exec=@BIN@ %f
+Icon=ntcwt
+Terminal=false
+Categories=Graphics;2DGraphics;
+StartupWMClass=NtcWT
