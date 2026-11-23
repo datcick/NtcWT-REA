@@ -1,5 +1,6 @@
 # งานที่เหลือ — NtcWT Pattern Studio (Windows / Linux)
 
+**2026-11-23 (รีวิวรอบสาม, 1.5.0 branch `avalonia-only`):** Build 0 warning/error, Core tests `57 passed, 0 failed, 1 skipped` (เครื่องนี้ไม่มี `PaiLung NtcWT/`) — พบรายการต้องแก้เพิ่มเติม **F1–F14** (รายละเอียดครบพร้อมจุดโค้ดและวิธีตรวจอยู่ใน [docs/HANDOFF.md](docs/HANDOFF.md) §11.E และเช็กลิสต์ด้านล่างในระยะ 4) ควรแก้ **F1–F10** ก่อนส่งโรงงานหรือออกแพ็กเกจ Linux
 **2026-11-11 (1.5.0, branch `avalonia-only`):** หน้าจอเหลือชุดเดียว (Avalonia, `src/NtcWT.Desktop`) ทั้ง Windows และ Linux — ลบตัว WPF แล้ว (R7, [docs/HANDOFF.md](docs/HANDOFF.md) §11.D D.6) — [ ] **ก่อนส่งโรงงาน: เปิด `NtcWT.exe` 1.5.0 บน Windows จริง** แล้วลองเปิด/วาด/บันทึก/ลากวาง/USB หนึ่งรอบ (รายการ "ลองด้วยมือ" ด้านล่างที่เขียนไว้สำหรับตัว WPF ใช้กับตัวนี้ได้ตรงกัน)
 
 อัปเดตล่าสุด: 2026-11-11 — ระยะ 0 ครบแล้ว (`NTC_REQUIRE_SAMPLES=1` 78 passed); แก้งานรีวิวครบ A1–A9 (รวม A8 Undo คืนสถานะบันทึกแล้ว + ปรับเวอร์ชัน 1.4.3 ใน `Directory.Build.props`), เตรียม Core ข้ามแพลตฟอร์ม L1/L2.1–L2.3, พอร์ต UI ข้ามแพลตฟอร์ม L3 (`src/NtcWT.Desktop` Avalonia 11.3.23 สำหรับ Debian `linux-x64` + Windows) และอัปเดต CI (`.github/workflows/ci.yml`) แล้ว — ตรวจรอบสองแล้ว: ตัว Avalonia ใช้งานได้บน Windows (จำลองเมาส์/คีย์บอร์ด 44 ข้อผ่าน) แต่ยังไม่มีเทสต์ใน repo และยังไม่เคยรันบน Linux; **งานถัดไป = แผน R1–R7 ใน [docs/HANDOFF.md](docs/HANDOFF.md) §11.D** — รอบ Debian 12 x64 (D.5): Core tests ผ่านบน Linux ครั้งแรก (57 passed), ตัว Avalonia + binary single-file เปิดได้, ทำ R2/R3/R4 และ L4 (`packaging/linux/`, `NtcWT-linux-x64.tar.gz`) แล้ว — ค้าง R1 (เทสต์หน้าจอ), R5, ตรวจ CI บน GitHub, ลองด้วยมือบน Linux (L5) + เครื่องทอจริง
@@ -123,14 +124,29 @@
 - [x] GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)): matrix `windows-latest` + `ubuntu-latest` build Core + Tests + `NtcWT.Desktop` (Avalonia), publish `NtcWT-win-x64` (`NtcWT.exe` WPF) และ `NtcWT-linux-x64` (`NtcWT` ELF Avalonia) เป็น artifact
 - [x] **(1.4.3, 2026-11-11)** งานรีวิว A1–A9 (รวม A8 Undo กลับจุดที่บันทึกแล้วล้างสถานะยังไม่บันทึก), แยก `SafeFile`/`AppSettings`/`CrashLog`/`RemovableDrives`/`SaveToFile`/`RestoreOrphans`/`EncodePng`/`PathComparer` เข้า Core (L1, L2.1–L2.3), ย้าย `<Version>1.4.3</Version>` ไป [Directory.Build.props](Directory.Build.props)
 - [x] **(2026-11-11) L3 `src/NtcWT.Desktop` (Avalonia 11.3.23)**: พอร์ตหน้าจอตามตัว WPF — เทียบชื่อเมธอด/เมนูแล้วไม่พบคำสั่งที่ขาด แต่ "ครบ" ยังต้องยืนยันด้วยเทสต์ (R1) และเครื่อง Linux จริง (ฟอนต์ Sarabun + IBM Plex Mono ฝังในโปรเจกต์, เมนู/ปุ่มลัดด้วย `PhysicalKey`, `PatternCanvas` + `RulerControl` + วางแบบลอย/จุดจับ 8 จุด, แท็บ + session, `PreviewPane`, `HomeScreen`, ลวดลายเทสี, `PatternBrowser` + `PatternOpenWindow` + USB, F2/F3/F4/`ImportImageDialog`/`Dialogs`/`Msg`, USB 8.3 uppercase + เตือน eject, `--screenshot`) — build 0 warning ทั้ง Windows และ `linux-x64` + publish `linux-x64` single-file ผ่าน + ตรวจ `--screenshot` หน้าแรกและกระดาน `0.MD` บน Windows แล้ว
-- [ ] **(2026-11-11) แผนแก้ไขรอบถัดไป R1–R7** — รายละเอียดใน [docs/HANDOFF.md](docs/HANDOFF.md) §11.D (ทำ R1–R5 ก่อน L4–L5 เพราะไม่ต้องมีเครื่อง Linux)
-  - [ ] R1 ชุดทดสอบหน้าจอ `tests/NtcWT.Desktop.Tests` (Avalonia headless) + รันบน CI ทั้ง Windows และ Ubuntu + ให้เทสต์ไม่แตะโฟลเดอร์ข้อมูลผู้ใช้
-  - [ ] R2 `/mnt/` บน Linux ไม่ถูกนับเป็น USB ถ้าไม่ใช่สื่อถอดได้ (`RemovableDrives.cs`) + เทสต์
-  - [ ] R3 กันบันทึกผิดแท็บเมื่อหน้าต่างเลือกไฟล์ของระบบไม่ล็อกหน้าต่างหลัก (`SaveAsync`/`OnExport`) — ยังไม่ได้ทำซ้ำ
-  - [ ] R4 เรื่องเล็กของตัว Avalonia: tar.gz + สิทธิ์ execute ใน CI, ข้อความ "ของ Windows", ลบ `Avalonia.Fonts.Inter`, หัวแท็บ Pre-flight, `--screenshot` ซ้ำสองที่, ป้าย `D0`, ไอคอน PNG
-  - [ ] R5 Core: เทสต์อิสระของ Mode 1, `SessionStore.Save` เมื่อไฟล์แท็บหาย, ลอง WPF 1.4.3 ด้วยมือ + จับเวลา `SaveSession`
-  - [ ] R6 ทดสอบบนเครื่อง Linux จริง (= L4–L5 ด้านล่าง)
-  - [ ] R7 ผู้ใช้ตัดสินใจ: เลิกตัว WPF เมื่อ Avalonia ผ่านการลองใช้ (ตอนนี้โค้ดหน้าจอซ้ำสองชุด — แก้บั๊กต้องแก้ทั้งสองที่)
+- [ ] **(2026-11-11) แผนแก้ไขรอบสอง R1–R7** — รายละเอียดใน [docs/HANDOFF.md](docs/HANDOFF.md) §11.D
+  - [ ] R1 ชุดทดสอบหน้าจอ `tests/NtcWT.Desktop.Tests` (Avalonia headless) + รันบน CI ทั้ง Windows และ Ubuntu + ให้เทสต์ไม่แตะโฟลเดอร์ข้อมูลผู้ใช้ (`NTCWT_DATA_DIR`)
+  - [x] R2 `/mnt/` บน Linux ไม่ถูกนับเป็น USB ถ้าไม่ใช่สื่อถอดได้ (`RemovableDrives.cs`) + เทสต์ (ทำแล้ว D.5)
+  - [x] R3 กันบันทึกผิดแท็บเมื่อหน้าต่างเลือกไฟล์ของระบบไม่ล็อกหน้าต่างหลัก (`ShowSystemDialogAsync` + `StillOnTab`, ทำแล้ว D.5 — ยังไม่ได้ลองโต้ตอบ)
+  - [x] R4 เรื่องเล็กของตัว Avalonia: tar.gz + สิทธิ์ execute ใน CI, ข้อความแพลตฟอร์ม, ลบ `Avalonia.Fonts.Inter`, หัวแท็บ Pre-flight, `--screenshot` ที่เดียว, ป้าย `0`, `Assets/app.png` (ทำแล้ว D.5)
+  - [ ] R5 Core: เทสต์อิสระของ Mode 1, `SessionStore.Save` เมื่อไฟล์แท็บหาย, จับเวลา `SaveSession` ลาย 5,000×5,000
+  - [ ] R6 ทดสอบบนเครื่อง Linux จริง (= L5 ด้านล่าง)
+  - [x] R7 เลิกตัว WPF เหลือ Avalonia ชุดเดียว (`1.5.0`, ทำแล้ว D.6)
+- [ ] **(2026-11-23) แผนแก้ไขจากรีวิวรอบสาม F1–F14** — รายละเอียดจุดโค้ด/สาเหตุ/วิธีแก้/เทสต์อยู่ใน [docs/HANDOFF.md](docs/HANDOFF.md) §11.E
+  - [ ] **F1 (High)** ลดจำนวน Feeder ใน Mode 1 (F2) แล้วไม่ล้าง `KnitMasks`/`TuckMasks` ของ Feeder ที่ตัดทิ้ง → ไฟล์ที่บันทึกเปิดกลับมาตกเป็น `RawRows` (`Dialogs.cs`, `MdCodec.cs`) + เทสต์ round-trip
+  - [ ] **F2 (High)** เลือก Machine Preset ในหน้าต่าง F2 ไม่คัดลอก `KnitMasks`/`TuckMasks` และไม่รีเซ็ต `KnitTran` (`Dialogs.cs`, `MdSettings.cs`)
+  - [ ] **F3 (High)** เปิด `.WAC` แล้วบันทึกเป็น `.MD` ยังเขียน prefix `@HDR  3J` ลงไฟล์ `.MD` (`MdCodec.cs:256-268`) + เทสต์
+  - [ ] **F4 (High)** `BitmapHelper.DecodePicture` (PCX) และ `CopyBgra` เสี่ยง `int` overflow กับรูปขนาดใหญ่ → อาจหลุดเป็น `IndexOutOfRangeException` (`BitmapHelper.cs`, `MainWindow.axaml.cs`)
+  - [ ] **F5 (High)** `PatternCanvas.StartMove` เสี่ยง `NullReferenceException` ถ้าล้าง Selection ระหว่างกดเมาส์ค้างก่อนลาก (`PatternCanvas.cs`)
+  - [ ] **F6 (Medium)** กู้คืน Session ตอนเปิดโปรแกรมทำค่า Zoom/Pan (`CamX`/`CamY`/`Zoom`) ของแท็บหาย (`MainWindow.Tabs.cs`, `MainWindow.axaml.cs`)
+  - [ ] **F7 (Medium)** ปุ่มลัด `Ctrl+*` ทั้งหมด (และ `Ctrl+C` ใน `Msg`) ไม่มี fallback เป็น `e.Key` เมื่อ `PhysicalKey` เป็น `None` (`MainWindow.axaml.cs`, `Msg.cs`)
+  - [ ] **F8 (Medium)** กดยกเลิก Save As ที่หน้า Pre-flight แต่ชื่อ Header ใหม่และสถานะ `Dirty` ค้างในเอกสารเดิม (Undo ไม่ได้) (`MainWindow.axaml.cs`)
+  - [ ] **F9 (Medium)** กดบันทึก (`Ctrl+S`), ส่งออก, Redo หรือปิดโปรแกรมระหว่างกำลังย้ายบล็อก (`LiftSelection`) จะบันทึกรูโหว่ลงไฟล์/Session (`MainWindow.axaml.cs`)
+  - [ ] **F10 (Medium)** ไฟล์ `packaging/linux/install.sh`, `make-tarball.sh`, `ntcwt.desktop` เป็น CRLF → เพิ่ม `*.sh`/`*.desktop text eol=lf` ใน `.gitattributes`
+  - [ ] **F11 (Medium)** Linux USB & `SafeFile`: ข้าม `/`, `/boot`, `/cdrom` ใน `RemovableDrives`; แก้เงื่อนไข uppercase on ext4 USB; ให้ส่งออก `.WAC` ผ่าน `ConfirmUsbFileNameAsync`/uppercase ด้วย; ใช้ชื่อ `.tmp` ไม่ซ้ำข้ามโปรเซส + `SyncDirectory` ใน `WriteDurably` บน Linux
+  - [ ] **F12 (Medium)** ประสิทธิภาพและหน่วยความจำ: เลิกโคลน `Cells` ทั้งผืนทุก mouse move ใน `PatternCanvas.UpdatePlacement`; จำกัดขนาด/dispose `PatternBrowser.Cache`; ยกเลิก `LoadTilesAsync` เมื่อปิดหน้าต่าง; หยุด `previewTimer` และ dispose bitmap ใน `ImportImageDialog`/`BuildTileStrip`; ปรับลูป `RulerControl` ไม่ให้วนทีละ 1 เข็มตอนซูมออก
+  - [ ] **F13 (Medium)** `Validator`: ตรวจ `d.Width > MdCodec.MaxWidth`, ตรวจ `FeederCount > MaxFeeders` ใน Mode 1, และใช้ `widthForCoords` แทน `d.Width` กันหารศูนย์ (`Validator.cs`) + เทสต์
+  - [ ] **F14 (Low/Polish)** กัน re-entrancy ใน `App.OnUiUnhandledException`; เรียก `HideHome()` เมื่อคลิกไฟล์ล่าสุดที่เป็นแท็บเดิม; ล้าง `compileError` เมื่อสลับแท็บ/แก้ลาย; รีเซ็ต `Space`/`Shift` ใน `Deactivated`; แก้ `FeederWindow` เมื่อ `c_table` เป็น `0xFF`; ไม่ push Undo เมื่อกด OK ใน F2/F3 โดยไม่แก้อะไร; เปลี่ยน `Msg.ShowAsync` เป็น `async/await`; แยกเคอร์เซอร์มุม `HandCursors`; ตรวจ trigger ใน `ci.yml` และจัดการ `_ = ...Async()` ที่กลืน exception
 - [ ] **L4–L5 Linux & CI**: จัดแพ็กเกจ Debian x64 (`ntcwt.desktop` + ไอคอน PNG + `tar.gz` + คู่มือสั้นไทย), ตรวจผลรัน `ubuntu-latest` CI หลัง push, และทดสอบบนเครื่อง Debian x64 จริง (X11/Wayland, แป้นไทย/IME, USB FAT 8.3 + eject, `kill -9`, HiDPI) ดู [docs/HANDOFF.md](docs/HANDOFF.md) §11
 - [x] เลขเวอร์ชัน (`<Version>` ใน [Directory.Build.props](Directory.Build.props)) แสดงที่ เกี่ยวกับ และหน้าแรก — **เพิ่มเลขทุกครั้งที่ส่งตัวติดตั้งให้โรงงาน**
 

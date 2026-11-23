@@ -1,8 +1,8 @@
 # ส่งต่องาน: NtcWT Pattern Studio (Windows / Linux)
 
 เอกสารนี้สำหรับผู้พัฒนา (คนหรือ AI) ที่จะรับงานต่อ อ่านไฟล์นี้ก่อนแก้โค้ด
+**อ่านก่อน — งานถัดไปอยู่ที่ [§11.E](#11e-ผลรีวิวรอบสาม-2026-11-23-150-branch-avalonia-only--แผนแก้ไข-f1f14) (รีวิว 2026-11-23: F1–F14) ร่วมกับงานที่ค้างจาก §11.D (`R1`, `R5`, `R6`):** build 0 warning/error และชุดทดสอบ Core ผ่าน `57 passed, 0 failed, 1 skipped` (เครื่องนี้ไม่มี `PaiLung NtcWT/`) แต่พบบั๊กใหม่ระดับสำคัญ 5 ข้อ (`F1–F5`: ลด Feeder Mode 1 ไม่ล้าง mask เกินจำนวน, Preset F2 ไม่ตั้ง mask, `.WAC` → `.MD` คง prefix `@HDR  3J`, `BitmapHelper` เสี่ยง `int` overflow, `StartMove` เสี่ยง NRE) และระดับกลาง/เล็กน้อยอีก 9 ข้อ (`F6–F14`)
 **อัปเดต 2026-11-11 (1.5.0, branch `avalonia-only`): หน้าจอเหลือชุดเดียว** — ลบตัว WPF (`src/NtcWT.App`) แล้ว ตัว Windows `NtcWT.exe` และ Linux สร้างจาก `src/NtcWT.Desktop` (Avalonia) — ดู §11.D D.6; ข้อความด้านล่างที่พูดถึง WPF/`src/NtcWT.App` เป็นประวัติ (โค้ดเดิมดูได้ที่ `cc12958`)
-**อ่านก่อน — งานถัดไปอยู่ที่ §11.D (ผลตรวจรอบสอง 2026-11-11 + แผนแก้ไข R1–R7):** ตัว Avalonia ใช้งานได้บน Windows (ทดสอบจำลองเมาส์/คีย์บอร์ด 44 ข้อผ่าน) แต่ยังไม่มีเทสต์ใน repo, ยังไม่เคยรันบน Linux และ `src/NtcWT.Desktop` ยังไม่ได้ commit
 **อัปเดต 2026-11-11 (1.4.3):** แก้ไข A1–A9 ครบแล้ว (รวม A8 Undo กลับจุดบันทึกล่าสุดล้างสถานะ `Dirty`) และย้ายโค้ดที่ไม่ใช่ UI ไป Core พร้อมรองรับ path/USB/directory sync สำหรับ Linux (L1, L2.1–L2.3), สร้าง `src/NtcWT.Desktop` (Avalonia UI `11.3.23` สำหรับ Debian `linux-x64` + Windows) ครบตามรายการ L3 พร้อม `0 Warning(s), 0 Error(s)`, publish single-file `linux-x64` ELF (`NtcWT`) ผ่านบน Windows cross-compile + `--screenshot` หน้าแรกและกระดาน `0.MD` บน Windows, และอัปเดต [.github/workflows/ci.yml](../.github/workflows/ci.yml) ให้ build + publish ทั้ง `win-x64` (WPF) และ `linux-x64` (Avalonia) — รายละเอียดและรายการที่ยังต้องลองบน Debian x64 + เครื่องทอจริงดู [§11](#11-งานที่ต้องทำต่อ-รีวิว-2026-11-11--แผนเวอร์ชัน-linux)
 สถานะ ณ 2026-11-04: merge `windows-app` เข้า **`main`** แล้ว (fast-forward, ผู้ใช้อนุมัติ) — ทั้งสอง branch มีแต่ตัว Windows native; remote คือ `origin` = github.com/datcick/NtcWT — ตรวจ `git status` ว่า branch ตรงกับ origin หรือยัง
 
@@ -682,15 +682,16 @@ TODO.md                งานที่เหลือ
 3. **[ทำแล้วส่วน CI]** ตั้ง [.github/workflows/ci.yml](../.github/workflows/ci.yml) (`windows-latest` + `ubuntu-latest`) — **ค้าง** push เพื่อรันบน Linux CI จริง และรันเทสต์บนเครื่อง Debian x64 จริง
 4. **[ทำแล้ว] A3, A4, A7** + **L1, L2.1–L2.3**
 5. **[ทำแล้ว] L3 (`src/NtcWT.Desktop`)** — build + `linux-x64` single-file publish + `--screenshot` บน Windows ผ่านแล้ว
-6. **[ถัดไป — R2, R3, R4, L4 ทำแล้ว ดู §11.D D.5] แผนรอบถัดไป R1–R5 ใน §11.D** (เทสต์หน้าจอใน repo + CI บน Ubuntu, `/mnt` ไม่ใช่ USB, กันบันทึกผิดแท็บ, เรื่องเล็ก) — ทำก่อน L4/L5 เพราะทำได้โดยไม่ต้องมีเครื่อง Linux
-6.1 **L4 → L5** (= R6): จัดแพ็กเกจ `tar.gz` + `.desktop` + ไอคอน PNG สำหรับ Debian x64 และตรวจรับ L5 บนเครื่อง Linux จริง + USB
+6. **[ทำแล้วส่วนหนึ่ง — เหลือ R1, R5]** แผนรอบสอง R1–R7 ใน §11.D (`R2`, `R3`, `R4`, `R7`, `L4` ทำแล้วใน D.5/D.6 — เหลือ `R1` เทสต์หน้าจอใน repo + CI และ `R5` Core tests/`SessionStore`)
+6.1 **[ถัดไป — รีวิว 2026-11-23]** แผนแก้ไข **F1–F14** ใน [§11.E](#11e-ผลรีวิวรอบสาม-2026-11-23-150-branch-avalonia-only--แผนแก้ไข-f1f14): ชุดเร่งด่วน **F1–F5** (ความถูกต้องไฟล์ `.MD`/`.WAC`, Preset F2, overflow/NRE) → **F6–F11** (UX/Session/Linux USB/CRLF) → **F12–F14** (ประสิทธิภาพ/Validator/polish)
+6.2 **L5 (= R6)**: ตรวจรับบนเครื่อง Linux จริง + USB + CI หลัง push
 7. **ตลอดเวลา:** **TODO ระยะ 1 (ทดสอบกับเครื่องทอจริง) ยังเป็นความเสี่ยงใหญ่ที่สุดของโปรเจกต์** — ถ้ามีโอกาสเข้าโรงงานให้ทำก่อนทุกอย่างในหัวข้อนี้
 
 งานค้างเดิมที่ไม่เกี่ยวกับรีวิวรอบนี้ (ลองด้วยมือหลายรายการ, เกณฑ์ด้ายลอยปรับได้, ไม้บรรทัดหลังรอยต่อ, ธีมสว่าง ฯลฯ) ยังอยู่ใน [TODO.md](../TODO.md) ครบ ไม่ได้ย้ายมาที่นี่
 
 ---
 
-### 11.D ผลตรวจรอบสอง (2026-11-11) และแผนแก้ไขรอบถัดไป — **เริ่มงานต่อจากตรงนี้**
+### 11.D ผลตรวจรอบสอง (2026-11-11) และแผนแก้ไขรอบถัดไป
 
 ที่มา: ผู้ใช้ให้ตรวจงานที่ทำตามแผน §11 (ทำด้วยโมเดลอื่น): commit `1ec5a22` (1.4.3: A1–A9, L1, L2.1–L2.3, CI) และงานที่ยังไม่ commit (`src/NtcWT.Desktop`, แก้ `ci.yml`/`NtcWT.sln`/เอกสาร) รอบตรวจนี้**ไม่ได้แก้โค้ด** — แก้เฉพาะเอกสารหัวข้อนี้
 
@@ -856,3 +857,143 @@ win.Show();
 
 - บรรทัดสรุปใน [TODO.md](../TODO.md) เคยเขียนว่า L3 "ครบ 1:1 กับ WPF" — แก้แล้วให้ตรงกับที่ตรวจจริง (D.0) การเทียบชื่อเมธอด/เมนูของสองชุดไม่พบคำสั่งที่ขาด แต่ "ครบ" ยังต้องยืนยันด้วย R1 + R6
 - รายการ L3 ข้อ 1–9 ข้างบนเป็นคำบรรยายของผู้พอร์ต ส่วนที่มีหลักฐานจากการรันคือ D.0 เท่านั้น
+
+---
+
+### 11.E ผลรีวิวรอบสาม (2026-11-23, 1.5.0 branch `avalonia-only`) — แผนแก้ไข F1–F14
+
+> **เริ่มงานต่อจากตรงนี้** (ควบคู่กับงานค้างจาก §11.D: `R1`, `R5`, `R6` และระยะ 1 เครื่องทอจริง)
+> ที่มา: ผู้ใช้สั่งรีวิวทั้งโปรเจกต์หลังย้ายเป็น Avalonia ชุดเดียว (`1.5.0`, branch `avalonia-only`) รอบนี้**ไม่ได้แก้โค้ดโปรแกรม** — อัปเดตเฉพาะเอกสารส่งต่องาน (`docs/HANDOFF.md` และ `TODO.md`)
+
+#### E.0 สิ่งที่ตรวจแล้วในรอบนี้
+
+| ตรวจอะไร | วิธี | ผล |
+|---|---|---|
+| Build Solution | `dotnet build NtcWT.sln --no-restore` (.NET SDK `8.0.428` บน Windows) | `0 Warning(s), 0 Error(s)` |
+| ชุดทดสอบ Core | `dotnet run --project tests/NtcWT.Tests --no-build` | `57 passed, 0 failed, 1 skipped` (เครื่องนี้ไม่มีโฟลเดอร์ `PaiLung NtcWT/`, ยังไม่ได้รัน byte-for-byte กับไฟล์ตัวอย่าง 10 ไฟล์) |
+| ตรวจโค้ดทั้งโปรเจกต์ | อ่านโค้ดครบทุกไฟล์ใน `src/NtcWT.Core/`, `src/NtcWT.Desktop/`, `tests/NtcWT.Tests/`, `packaging/linux/`, `.github/workflows/ci.yml`, `.gitattributes` | พบรายการต้องแก้ไขใหม่ 14 กลุ่ม (`F1–F14`) |
+| ตรวจ line ending แพ็กเกจ Linux | อ่านไบต์จริงของ `packaging/linux/install.sh`, `make-tarball.sh`, `ntcwt.desktop` | พบ `CRLF=True` ทั้ง 3 ไฟล์ (`F10`) |
+
+กติกาเดิมยังใช้ครบทุกข้อ: **เขียนเทสต์ให้ล้มก่อนแล้วจึงแก้** (โดยเฉพาะส่วน Core/Codec), ทุกการแก้ส่วน codec ต้องรัน `NTC_REQUIRE_SAMPLES=1` ให้ไฟล์ตัวอย่าง 10 ไฟล์ผ่าน byte-for-byte, ห้ามแตะ `PaiLung NtcWT/`, และเพิ่ม `<Version>` ใน `Directory.Build.props` เมื่อออกตัวติดตั้งใหม่
+
+---
+
+#### E.1 สำคัญมาก (High — ความถูกต้องของไฟล์เครื่องทอ / ฟีเจอร์หลักเสีย / เสี่ยงแครช)
+
+##### F1. ลดจำนวน Feeder ใน Mode 1 (F2) ไม่ล้าง `KnitMasks`/`TuckMasks` ของ Feeder ที่ตัดทิ้ง → ไฟล์ที่บันทึกเปิดกลับมาตกเป็น `RawRows`
+
+- **จุดที่พบ**: [Dialogs.cs:743–755](../src/NtcWT.Desktop/Dialogs.cs), [Dialogs.cs:861–866](../src/NtcWT.Desktop/Dialogs.cs), [MdCodec.cs:216–222](../src/NtcWT.Core/MdCodec.cs), [MdCodec.cs:301–305](../src/NtcWT.Core/MdCodec.cs)
+- **อาการและสาเหตุ**:
+  - เปิดลาย Mode 1 ที่มี 4 Feeder (`KnitMasks[0..3]` ไม่เป็น 0) → เข้า F2 เปลี่ยนจำนวน Feeder จาก `4` → `3` → บันทึก `.MD`
+  - `MachineWindow` เปลี่ยนเฉพาะ `st.FeederCount = 3` (และล้าง `HeaderCField = 0`) แต่ไม่ล้าง `KnitMasks[3..23]` / `TuckMasks[3..23]`
+  - `MdCodec.Compile` ขยายแถวแค่ 3 แถวต่อแถวลาย (`StorageHeight = LogicalHeight * 3`) แต่ `BuildHeader` เขียน mask ครบทั้ง 24 ช่อง (รวม `KnitMasks[3]` ที่ไม่เป็น 0)
+  - เมื่อเปิดไฟล์นั้นกลับมา `ParseHeaderSettings` นับ `lastNonzeroF = 3` → ได้ `s.FeederCount = 4` → `LoadLogicalDesign` ตรวจ `(long)lh * 4 > raster.Height` ล้ม → ตกไปเปิดเป็น `RawRows = true` พร้อม `FeederCount = 4` (header ไม่สอดคล้องกับ payload และเสี่ยงให้เครื่องทอตีความผิด)
+- **วิธีแก้**: เมื่อลด `FeederCount` ใน `MachineWindow` (และในปุ่มตั้งแบบ Jacquard มาตรฐานของ `FeederWindow`) ให้ล้าง `KnitMasks[i] = 0; TuckMasks[i] = 0;` สำหรับทุก `i >= f` (ไม่เปลี่ยนการเขียนไฟล์ที่ไม่ได้แก้เพื่อคง byte-for-byte)
+- **เทสต์/ตรวจ**: เพิ่มเทสต์สร้างลาย Mode 1 แบบ 4 Feeder → ลดเป็น 3 Feeder + ล้าง mask เกินจำนวน → `Compile` → `PatternFile.Open` ต้องได้ `RawRows == false` และ `FeederCount == 3` และลายตรงทุกช่อง
+
+##### F2. เลือก "ค่าสำเร็จรูป" (Machine Preset) ในหน้าต่าง F2 ไม่นำ `KnitMasks`/`TuckMasks` ไปใช้
+
+- **จุดที่พบ**: [Dialogs.cs:681–693](../src/NtcWT.Desktop/Dialogs.cs), [Dialogs.cs:743–755](../src/NtcWT.Desktop/Dialogs.cs), [MdSettings.cs:120–135](../src/NtcWT.Core/MdSettings.cs)
+- **อาการและสาเหตุ**: `MachinePreset.ApplyTo()` ไม่เคยถูกเรียกใน UI — `preset.SelectionChanged` กรอกเฉพาะ `mode`, `gaugeBox`, `needlesBox`, `feeders`, `fourWay`, `slv`, `slvValue` (และไม่รีเซ็ต `knitTran` เป็น 1) พอผู้ใช้กดตกลง `KnitMasks`/`TuckMasks` ยังเป็นค่าเก่า (เช่น เปลี่ยนจาก Mode 2 ที่ mask เป็น 0 มาเลือก Preset `WAC-3800 3C Jacquard` → ฟีดเดอร์ทั้ง 3 ตัวเป็น dead feeder ลายทั้งหมดคอมไพล์เป็น MISS; หรือจาก 3C เปลี่ยนเป็น `4C Jacquard` → F4 ไม่มี mask และ TuckMasks ค้างของ 3C)
+- **วิธีแก้**: จำ `MachinePreset` ที่เลือกใน `MachineWindow` (รีเซ็ต `knitTran.SelectedIndex = 0` เมื่อเลือก Preset ด้วย) และตอนกดตกลงให้ apply mask จาก Preset (พร้อมล้าง `CTable` ที่เป็น 0 ทั้งหมดให้กลับเป็นค่าเริ่มต้นหากเปลี่ยนเข้า Mode 1) ก่อนทับด้วยค่าที่ผู้ใช้แก้ในช่องกรอก
+- **หมายเหตุ**: ยังคงประเด็นใน `TODO.md` ระยะ 1 เรื่องถามโรงงานว่า TUCK ตั้งต้นของ 3C Jacquard ควรเป็น 0 หรือ 2,4,1
+
+##### F3. เปิดไฟล์ `.WAC` แล้ว "บันทึกเป็น" `.MD` ยังเขียน Header Prefix เป็น `@HDR  3J`
+
+- **จุดที่พบ**: [MdCodec.cs:256–268](../src/NtcWT.Core/MdCodec.cs), [PatternFile.cs:59](../src/NtcWT.Core/PatternFile.cs)
+- **อาการและสาเหตุ**: ไฟล์ `.WAC` มี `RawPrefix8 = "@HDR  3J"` และ `WacFormat = true` เมื่อสั่ง Save As เป็น `.MD` (`s.WacFormat = false`) เงื่อนไข `bool keepHdrPrefix = s.RawPrefix8 is { Length: 8 } && s.RawPrefix8[0] == (byte)'@';` ยังเป็น `true` ทำให้ `BuildHeader` คัดลอก `"@HDR  3J"` ทับลงในไฟล์ `.MD` แทน `"m N\n"` หรือ `"@HDR  SC"`
+- **วิธีแก้**: เก็บ `RawPrefix8` เฉพาะเมื่อไม่ใช่ `"@HDR  3J"` (เช่น `!s.RawPrefix8.AsSpan().SequenceEqual("@HDR  3J"u8)`) เพื่อยังคง `"@HDR  SC"` ของไฟล์ Mode 1 อย่าง `USER/0.MD` ได้ byte-for-byte เหมือนเดิม
+- **เทสต์**: เพิ่มเทสต์บันทึกเป็น `.WAC` → เปิดกลับ → บันทึกเป็น `.MD` → ตรวจ prefix 8 ไบต์แรกต้องไม่ใช่ `"@HDR  3J"`
+
+##### F4. `BitmapHelper` เสี่ยง `int` overflow เมื่อเปิด/นำเข้ารูปภาพหรือ PCX ขนาดใหญ่มาก
+
+- **จุดที่พบ**: [BitmapHelper.cs:45–51](../src/NtcWT.Desktop/BitmapHelper.cs), [BitmapHelper.cs:120–141](../src/NtcWT.Desktop/BitmapHelper.cs), [MainWindow.axaml.cs:1311–1313](../src/NtcWT.Desktop/MainWindow.axaml.cs)
+- **อาการและสาเหตุ**: `DecodePcx` รับได้ถึง `16,384 × 65,535` (~1.07 พันล้านจุด) แต่ `BitmapHelper.DecodePicture` คำนวณ `new byte[pcx.Width * pcx.Height * 4]` ด้วย `int` (ล้นทันทีเมื่อเกิน ~536 ล้านพิกเซล) และ `CopyBgra` คำนวณ `new byte[w * h * 4]` ด้วย `int` เช่นกัน — ถ้าล้นแล้ว wrap เป็นค่าบวกเล็กๆ จะโยน `IndexOutOfRangeException` ซึ่งไม่อยู่ใน `catch` ของ `OpenPathAsync`/`OnImportImage` ทำให้หลุดไป crash handler
+- **วิธีแก้**: คำนวณ `(long)w * h * 4` และตรวจขอบเขต (`w <= MdCodec.MaxWidth`, `h <= MdCodec.MaxHeight`, `bytes <= Array.MaxLength` หรือ `MaxExportPixels`) ก่อนจอง buffer พร้อมโยน `MdFormatException`
+
+##### F5. `PatternCanvas.StartMove` เสี่ยง `NullReferenceException` ถ้า Selection ถูกล้างขณะกดเมาส์ค้างก่อนเริ่มลาก
+
+- **จุดที่พบ**: [PatternCanvas.cs:301–315](../src/NtcWT.Desktop/PatternCanvas.cs), [PatternCanvas.cs:803–823](../src/NtcWT.Desktop/PatternCanvas.cs)
+- **อาการและสาเหตุ**: กดปุ่มซ้ายค้างในกรอบ Selection (`pendingMove` ถูกตั้งค่า) → กด `Ctrl+D` หรือ `Esc` ก่อนขยับเมาส์ (`Editor.Selection` เป็น `null` แต่ `pendingMove` ไม่ได้ถูกล้างใน `CancelPlacement()` หรือ `OnKey`) → ขยับเมาส์ 1 เข็ม → `StartMove` เรียก `var block = Editor.LiftSelection()!;` ได้ `null` แล้วส่งเข้า `BeginPlacePicture` → `Render()` โยน `NullReferenceException`
+- **วิธีแก้**: ล้าง `pendingMove = null` ใน `CancelPlacement()` และตรวจ `if (Editor.LiftSelection() is not { } block) { ReleaseCapture(); return; }` ใน `StartMove`
+
+---
+
+#### E.2 ปานกลาง (Medium — UX/Session, Cross-platform Linux, ประสิทธิภาพ/หน่วยความจำ, Validator)
+
+##### F6. กู้คืน Session ตอนเปิดโปรแกรมทำค่า Zoom/Pan (`CamX`/`CamY`/`Zoom`) ของแท็บหาย
+
+- **จุดที่พบ**: [MainWindow.Tabs.cs:372–386](../src/NtcWT.Desktop/MainWindow.Tabs.cs), [MainWindow.axaml.cs:367–373](../src/NtcWT.Desktop/MainWindow.axaml.cs)
+- **อาการและสาเหตุ**: `RestoreSession()` โหลด `CamX`/`CamY`/`Zoom` เข้า `tabs` แล้วเรียก `SwitchToTab` (เมื่อ `ActiveIndex != 0`) และ `SaveSession()` ซึ่งทั้งคู่เรียก `RememberView(ActiveDoc)` เขียนทับค่าที่เพิ่งกู้คืนด้วยค่าเริ่มต้นของ `canvas` (`0, 0, 12`) ก่อนที่ `OnLoaded` จะเรียก `ApplyView(ActiveDoc)`
+- **วิธีแก้**: ห้ามเรียก `RememberView` ระหว่าง `RestoreSession()` (หรือส่งธง `rememberCurrent: false` ให้ `SwitchToTab` และ `CaptureSessionSnapshot` ตอนกู้คืนเริ่มต้น)
+
+##### F7. ปุ่มลัด `Ctrl+*` ทั้งหมด (และ `Ctrl+C` ใน `Msg`) ไม่มี fallback เป็น `e.Key` เมื่อ `PhysicalKey` เป็น `None`
+
+- **จุดที่พบ**: [MainWindow.axaml.cs:1932–1971](../src/NtcWT.Desktop/MainWindow.axaml.cs), [Msg.cs:153](../src/NtcWT.Desktop/Msg.cs)
+- **อาการและสาเหตุ**: ปุ่มลัดแบบไม่กด Ctrl มี `HandleLogicalKeyShortcut(e.Key, shift)` รองรับ Wayland/remote X11 ที่ไม่ส่ง `PhysicalKey` แต่บล็อก `if (ctrl)` และ `Msg.cs` ตรวจเฉพาะ `e.PhysicalKey` (ยกเว้น `Key.Tab`) ทำให้ `Ctrl+S/Z/Y/O/N/C/V/W/A/D/I` ไม่ทำงานเมื่อ `PhysicalKey == PhysicalKey.None`
+- **วิธีแก้**: เพิ่ม fallback เทียบ `e.Key` เมื่อ `e.PhysicalKey` ไม่ตรง/เป็น `None` ในทั้งสองจุด
+
+##### F8. ยกเลิก Save As ที่หน้า Pre-flight ยังทิ้งชื่อ Header ใหม่และสถานะ `Dirty` ค้างในเอกสาร (Undo ไม่ได้)
+
+- **จุดที่พบ**: [MainWindow.axaml.cs:1416–1422](../src/NtcWT.Desktop/MainWindow.axaml.cs), [MainWindow.axaml.cs:1462–1467](../src/NtcWT.Desktop/MainWindow.axaml.cs)
+- **อาการและสาเหตุ**: `SaveAsync` เรียก `SetHeaderName(nameDlg.HeaderName)` ก่อน `SaveMachineFileAsync` (ซึ่งเปิด `PreflightWindow`) หากผู้ใช้กดยกเลิกใน Pre-flight เอกสารเดิมถูกเปลี่ยน `PatternName` + `Dirty = true` ค้างไปแล้ว และเพราะ `SetHeaderName` ไม่เรียก `PushUndo()` จึงกด `Ctrl+Z` ย้อนไม่ได้และทำ `cleanStateId` หาย
+- **วิธีแก้**: ส่ง `headerName` ที่เลือกเป็นพารามิเตอร์เข้า `SaveMachineFileAsync` แล้วค่อย commit ลง `editor` หลังบันทึกสำเร็จ; ส่วนการแก้ชื่อโดยตรง (`OnEditHeaderNameQuick`/Preflight) ให้ผ่าน `editor.ChangeSettings(...)` เพื่อให้ Undo ได้
+
+##### F9. กดบันทึก (`Ctrl+S`), ส่งออก, Redo หรือปิดโปรแกรมระหว่างกำลังลากย้ายบล็อก (`LiftSelection`) จะบันทึกรูโหว่ลงไฟล์/Session
+
+- **จุดที่พบ**: [MainWindow.axaml.cs:1429](../src/NtcWT.Desktop/MainWindow.axaml.cs), [MainWindow.axaml.cs:1639–1658](../src/NtcWT.Desktop/MainWindow.axaml.cs), [MainWindow.axaml.cs:1684](../src/NtcWT.Desktop/MainWindow.axaml.cs)
+- **อาการและสาเหตุ**: `LiftSelection()` ลบพื้นที่เดิมเป็น `EraseCode` ระหว่างที่บล็อกลอยอยู่ แต่ `SaveAsync`, `OnExport`, `OnRedo`, `OnClosing` ไม่ได้เรียก `canvas.CancelPlacement()` ก่อน ทำให้บันทึกหรือเก็บ session ออกไปเป็นรูโหว่และบล็อกที่ยกอยู่สูญหาย
+- **วิธีแก้**: เรียก `canvas.CancelPlacement()` ที่ต้น `SaveAsync`, `OnExport`, `OnRedo`, `OnClosing` (และคำสั่งแก้ไขทั้งผืนอย่าง `OnShiftHalf`/`OnFlipH`/`OnFlipV`/`OnResize`/`OnClear`)
+
+##### F10. แพ็กเกจ Linux: สคริปต์ `install.sh`, `make-tarball.sh`, `ntcwt.desktop` มี Line Ending เป็น CRLF
+
+- **จุดที่พบ**: [.gitattributes](../.gitattributes), [packaging/linux/install.sh](../packaging/linux/install.sh), [packaging/linux/make-tarball.sh](../packaging/linux/make-tarball.sh), [packaging/linux/ntcwt.desktop](../packaging/linux/ntcwt.desktop)
+- **อาการและสาเหตุ**: `.gitattributes` มีแค่ `* text=auto` ทำให้บน Windows ไฟล์ `.sh` ถูก checkout เป็น CRLF — ถ้าแพ็ก `tar.gz` จาก Windows/WSL แล้วนำไปรัน `./install.sh` บน Debian จะล้มด้วย `#!/bin/sh^M: bad interpreter`
+- **วิธีแก้**: เพิ่ม `*.sh text eol=lf` และ `*.desktop text eol=lf` ใน `.gitattributes` และแปลงไฟล์ใน `packaging/linux/` เป็น LF (พร้อม quote `Exec="@BIN@" %f` ใน `ntcwt.desktop` เผื่อ `$HOME` มีช่องว่าง)
+
+##### F11. รายละเอียด Linux USB Detection & `SafeFile`
+
+- **Linux Live USB / SD-card boot** ([RemovableDrives.cs:29–31, 86–105](../src/NtcWT.Core/RemovableDrives.cs)): ถ้า `/` อยู่บนอุปกรณ์ที่ `/sys/block/<dev>/removable == 1` `ParseRemovableMounts` จะรวม `"/"` เข้ามา ทำให้ `IsRemovablePath` คืน `true` สำหรับทุกไฟล์ทั้งระบบ — ควรข้าม `"/"`, `"/boot"`, `"/boot/efi"`, `"/cdrom"` (+ เพิ่มเทสต์)
+- **เงื่อนไขแปลงชื่อตัวพิมพ์ใหญ่บน USB Linux** ([MainWindow.axaml.cs:1456](../src/NtcWT.Desktop/MainWindow.axaml.cs)): `if (!File.Exists(upperPath) || File.Exists(path))` บน USB ที่สนตัวพิมพ์ (ext4) ที่มีทั้ง `foo.md` และ `FOO.MD` จะเปลี่ยนปลายทางจาก `foo.md` ไปเขียนทับ `FOO.MD` เงียบๆ — ปรับเงื่อนไขให้ปลอดภัยขึ้นและตรวจเติม `.MD` หาก picker Linux ไม่เติมนามสกุลให้
+- **ส่งออก `.WAC` ลง USB** ([MainWindow.axaml.cs:1592](../src/NtcWT.Desktop/MainWindow.axaml.cs)): ข้าม `ConfirmUsbFileNameAsync` และกฎชื่อตัวพิมพ์ใหญ่บน USB Linux ทั้งที่ `.WAC` เป็นไฟล์เครื่องทอเช่นกัน
+- **`SafeFile.WriteDurably`** ([SafeFile.cs:15–31](../src/NtcWT.Core/SafeFile.cs)): ใช้ชื่อตายตัว `path + ".tmp"` เสี่ยงชนกันเมื่อเปิดหลายหน้าต่างเขียน `settings.json`/`fill-patterns.json` พร้อมกัน (ควรใส่ PID/GUID ต่อท้าย) และบน Linux ยังไม่เรียก `SyncDirectory(dir)` หลัง `File.Move` ทำให้การรับประกันกันไฟดับของ `SessionStore` บน ext4 ยังไม่สมบูรณ์
+
+##### F12. ประสิทธิภาพและหน่วยความจำบนลายใหญ่ / `WriteableBitmap` / Background Task
+
+- **โคลน `Cells` ทั้งผืนทุก mouse move** ([PatternCanvas.cs:753](../src/NtcWT.Desktop/PatternCanvas.cs)): `PreviewCells = (byte[])Editor.D.Cells.Clone()` บนลายใหญ่ (5,000×5,000 = 25 MB, สูงสุด 16,384×65,535 = ~1 GB) ทำให้เกิด LOH GC หนักหรือ `OutOfMemoryException` — ควร reuse buffer หรือวาด shape preview แบบไม่โคลนทั้งผืน
+- **`PatternBrowser.Cache` โตไม่จำกัดและไม่ Dispose `WriteableBitmap`** ([PatternBrowser.cs:29](../src/NtcWT.Desktop/PatternBrowser.cs)): ควรจำกัดจำนวนรายการ (LRU) และจัดการ lifetime ของ bitmap
+- **โหลด Thumbnail ไม่หยุดเมื่อปิดหน้าต่างเปิดไฟล์** ([PatternBrowser.cs:250–271](../src/NtcWT.Desktop/PatternBrowser.cs)): ควรเพิ่ม `folderGeneration` ใน `DetachedFromVisualTree` เพื่อยกเลิกงานอ่าน USB ที่ค้างอยู่; และย้ายการตรวจ `IsPatternFile` ของไฟล์ไม่มีนามสกุลออกจาก UI thread
+- **`ImportImageDialog` และ `BuildTileStrip`** ([Dialogs.cs:488–518](../src/NtcWT.Desktop/Dialogs.cs), [MainWindow.axaml.cs:694–752](../src/NtcWT.Desktop/MainWindow.axaml.cs)): หยุด `previewTimer` ใน `Closed` และ Dispose `WriteableBitmap` เก่าเมื่อสร้างใหม่
+- **ลูปไม้บรรทัดตอนซูมออกสุด** ([RulerControl.cs:64, 109](../src/NtcWT.Desktop/RulerControl.cs)): วน `nx++` ทีละ 1 เข็ม (~30,000 รอบต่อการขยับเมาส์ 1 ครั้งที่ซูม 1/16) — เปลี่ยนให้ก้าวทีละ `minorStep` (หรือ `step` เมื่อ `pxPerStitch < 3`)
+
+##### F13. ช่องว่างการตรวจสอบใน `Validator`
+
+- **จุดที่พบ**: [Validator.cs:36–47, 79–80](../src/NtcWT.Core/Validator.cs)
+- **อาการและสาเหตุ**:
+  1. ยังไม่ตรวจ `d.Width > MdCodec.MaxWidth` (ถ้า `s.Needles == 0` จะผ่าน Pre-flight แล้วไปล้มตอน `MdCodec.Compile`)
+  2. ยังไม่ตรวจ `s.FeederCount > MdSettings.MaxFeeders` (24) ใน Mode 1 (header มีช่อง mask แค่ 24 ฟีดเดอร์)
+  3. บรรทัด 79–80 ใช้ `d.Width` แทน `widthForCoords` (เสี่ยง `DivideByZeroException` ถ้าเรียก `Validate` กับ `Design` ที่กว้าง 0 แต่มี `Cells` ไม่ว่าง)
+- **วิธีแก้**: เพิ่มการตรวจทั้ง 2 ข้อ + ใช้ `widthForCoords` และเพิ่มเทสต์ใน `tests/NtcWT.Tests`
+
+---
+
+#### E.3 เล็กน้อยและความเรียบร้อย (F14 — Low / Polish)
+
+- **กัน re-entrancy ใน `App.OnUiUnhandledException`** ([App.axaml.cs:30–44](../src/NtcWT.Desktop/App.axaml.cs)): เพิ่มธงกันกล่อง error เด้งวนไม่รู้จบหาก exception เกิดใน `Render()` หรือ `DispatcherTimer`
+- **คลิกไฟล์ล่าสุดบนหน้าแรกที่เปิดอยู่ในแท็บปัจจุบัน** ([MainWindow.axaml.cs:1357–1361](../src/NtcWT.Desktop/MainWindow.axaml.cs)): เรียก `HideHome()` ใน `if (ActivateTabFor(path))` ด้วย (กรณีเป็นแท็บปัจจุบันอยู่แล้ว `SwitchToTab` return ทันทีโดยไม่ยิง `DesignReplaced`)
+- **`compileError` ค้างข้ามแท็บ** ([MainWindow.axaml.cs:202](../src/NtcWT.Desktop/MainWindow.axaml.cs), [MainWindow.Tabs.cs:235](../src/NtcWT.Desktop/MainWindow.Tabs.cs)): ล้าง `compileError = null` ทุกจุดที่ตั้ง `compiled = null`
+- **ปุ่ม `Space`/`Shift` ค้างเมื่อ Alt+Tab ออก** ([MainWindow.axaml.cs:1919–1923](../src/NtcWT.Desktop/MainWindow.axaml.cs)): รีเซ็ต `canvas.SetSpace(false)` และ `canvas.SetShift(false)` ใน `Deactivated`
+- **หัวตาราง `FeederWindow` เมื่อ `c_table` เป็น `0xFF` ทั้งหมด** ([Dialogs.cs:785–786](../src/NtcWT.Desktop/Dialogs.cs)): แก้เป็น `bool mapped = cTable[b] != 0 && cTable[b] != 0xff && code < 16;` (ไม่ให้ขึ้น `C0` แทน `b0..b6`)
+- **กดตกลงใน F2/F3 โดยไม่แก้อะไร** ([Dialogs.cs:743, 885](../src/NtcWT.Desktop/Dialogs.cs)): ไม่ควร push Undo และตั้ง `Dirty = true` เมื่อไม่มีค่าใดเปลี่ยนจริง
+- **`Msg.ShowAsync`** ([Msg.cs:170–171](../src/NtcWT.Desktop/Msg.cs)): เปลี่ยนจาก `ContinueWith(..., TaskScheduler.FromCurrentSynchronizationContext())` เป็น `async/await` ตรงๆ กัน `InvalidOperationException` เมื่อ `SynchronizationContext.Current == null`
+- **เคอร์เซอร์มุมบน Linux** ([HandCursors.cs:23–24](../src/NtcWT.Desktop/HandCursors.cs)): แยกมุมล่างขวา (`BottomRightCorner`) และล่างซ้าย (`BottomLeftCorner`) จากมุมบน
+- **CI Trigger & async fire-and-forget**: [.github/workflows/ci.yml](../.github/workflows/ci.yml) รันเฉพาะ branch `main` (ควรพิจารณาเพิ่ม branch พัฒนาหรือเปิด PR เพื่อตรวจ CI บน Ubuntu) และหลายจุดใน `MainWindow`/`MainWindow.Tabs` ใช้ `_ = ...Async()` ที่กลืน exception แทนที่จะส่งถึง `CrashLog`
+
+---
+
+#### E.4 ลำดับการทำแนะนำสำหรับผู้รับงานต่อ
+
+1. **ชุดเร่งด่วน (`F1–F5` + `F13`)**: แก้ความถูกต้องของไฟล์ `.MD`/`.WAC`, Preset F2, overflow และ NRE พร้อมเขียนเทสต์ใน `tests/NtcWT.Tests` (รัน `NTC_REQUIRE_SAMPLES=1` เมื่อมีโฟลเดอร์ `PaiLung NtcWT/`)
+2. **ชุด UX / Cross-platform (`F6–F11`)**: แก้กู้คืนมุมมอง session, `Ctrl+*` fallback, Save As/LiftSelection, CRLF ของสคริปต์ Linux และ Linux USB/`SafeFile`
+3. **ชุดประสิทธิภาพ + Polish + เทสต์ UI (`F12`, `F14`, `R1`, `R5`)**: ลด LOH/bitmap leak, สร้าง `tests/NtcWT.Desktop.Tests` รันบน CI ทั้ง Windows และ Ubuntu
+4. **ตรวจรับจริง (`L5/R6` + ระยะ 1)**: ลองบน Linux จริง + USB จริง และ**ทดสอบโหลดไฟล์เข้าเครื่องทอ PaiLung จริง** (ความเสี่ยงสูงสุดของโปรเจกต์)
